@@ -47,6 +47,10 @@ const GPA_OPTIONS: { value: GpaBand; label: string }[] = [
   { value: 'below-3.0', label: 'Below 3.0' },
 ]
 
+function isPlanDate(value: string) {
+  return isIsoDate(value) && value >= '2000-01-01' && value <= '2100-12-31'
+}
+
 const isoDateString = z.string().refine((value) => value === '' || isIsoDate(value), 'Enter a valid date.')
 
 const answersSchema = z.object({
@@ -75,7 +79,14 @@ const planEnvelopeSchema = z.object({
   progress: z.unknown(),
 })
 
-const backupFileSchema = planEnvelopeSchema.extend({ app: z.literal('ordinary').optional(), exportedAt: z.string().optional() })
+function datesInRange({ ord, enlistment }: Answers) {
+  return (!ord || isPlanDate(ord)) && (!enlistment || isPlanDate(enlistment))
+}
+
+const backupFileSchema = planEnvelopeSchema.extend({
+  app: z.literal('ordinary').optional(), exportedAt: z.string().optional(),
+  answers: answersSchema.refine(datesInRange),
+})
 
 type PlanState = z.infer<typeof planEnvelopeSchema> & { progress: ProgressData }
 
@@ -112,7 +123,7 @@ function sanitizeAnswers(input: Answers, onboarded: boolean): Answers {
   const ordUnknown = input.ordUnknown || (input.ord === '' && onboarded)
   return {
     ...input,
-    schools: schools.length ? schools : [...ALL_SCHOOL_IDS],
+    schools,
     ordUnknown,
     ord: ordUnknown ? '' : input.ord,
     fields: input.fields.slice(0, 160),
@@ -174,7 +185,7 @@ function RouteStop({ done, label, value, note }: { done?: boolean; label: string
 }
 
 export default function Workspace() {
-  const [today] = useState(singaporeToday)
+  const [today, setToday] = useState(singaporeToday)
   const [plan, setPlan] = useState<PlanState>(() => createDefaultPlan(today))
   const [hydrated, setHydrated] = useState(false)
   const [editing, setEditing] = useState(false)
@@ -189,10 +200,24 @@ export default function Workspace() {
   const [confirmReset, setConfirmReset] = useState(false)
   const initializedRef = useRef(false)
   const skipNextSaveRef = useRef(false)
+  // Undefined means the previous plan could not be read or safely quarantined.
+  const lastSaved = useRef<string | null | undefined>(undefined)
+
+  useEffect(() => {
+    const refresh = () => setToday(singaporeToday())
+    const interval = window.setInterval(refresh, 30_000)
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      window.clearInterval(interval)
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [])
 
   useEffect(()=>{
     function previewShare(){
-      if(!window.location.hash.startsWith('#share='))return
+      if (!window.location.hash.startsWith('#share=')) return setIncomingShare(null)
       const ids=readShare(window.location.hash,ALL_SCHOOL_IDS)
       setIncomingShare({ids:ids??[],invalid:!ids?.length})
     }
@@ -218,24 +243,43 @@ export default function Workspace() {
       const warnings: string[] = []
       let nextPlan = createDefaultPlan(today)
       let savedRaw: string | null = null
+      let needsRecovery = false
 
       try {
         savedRaw = window.localStorage.getItem(STORAGE_KEY)
+        lastSaved.current = savedRaw
       } catch {
         warnings.push('This browser blocked local storage, so your plan will only last for this visit.')
       }
 
-      if (savedRaw) {
+      if (savedRaw !== null) {
         try {
           const stored = planEnvelopeSchema.parse(JSON.parse(savedRaw))
           const progress = progressSchema.safeParse(stored.progress)
+          needsRecovery = !progress.success
           if (!progress.success) warnings.push("Saved progress couldn't be read and was reset.")
           const answers = sanitizeAnswers(stored.answers, stored.onboarded)
-          if (answers.schools.length !== stored.answers.schools.length) {
+          if (!datesInRange(answers)) {
+            needsRecovery = true
+            if (!isPlanDate(answers.enlistment)) answers.enlistment = ''
+            if (answers.ord && !isPlanDate(answers.ord)) {
+              answers.ord = ''
+              answers.ordUnknown = false
+            }
+            stored.onboarded = false
+            stored.step = 0
+            warnings.push('Review your service dates. Dates outside 2000 through 2100 were cleared.')
+          }
+          if (stored.onboarded && !answers.schools.length) {
+            stored.onboarded = false
+            stored.step = 1
+            warnings.push('Choose a university again. None of the saved choices are available.')
+          } else if (answers.schools.length !== stored.answers.schools.length) {
             warnings.push('Some saved university choices were unavailable and have been updated.')
           }
           nextPlan = { ...stored, answers, progress: progress.success ? progress.data : progressSchema.parse({}) }
         } catch {
+          needsRecovery = true
           warnings.push("We couldn't read your saved plan, so we started fresh.")
         }
       }
@@ -247,7 +291,7 @@ export default function Workspace() {
         const shareParam = params.get('share')
 
         if (ordParam !== null && shareParam === null) {
-          if (isIsoDate(ordParam) && ordParam>='2000-01-01' && ordParam<='2100-12-31') {
+          if (isPlanDate(ordParam)) {
             if(nextPlan.onboarded && nextPlan.answers.ord!==ordParam){
               previousPlan.current=nextPlan
               setEditing(true)
@@ -272,7 +316,7 @@ export default function Workspace() {
         }
 
         if (shareParam !== null) {
-          const shared = readShare(`#share=${shareParam}`, ALL_SCHOOL_IDS)
+          const shared = readShare(hash, ALL_SCHOOL_IDS)
           if (shared && shared.length > 0) {
             setIncomingShare({ ids: shared, invalid: false })
           } else {
@@ -281,9 +325,15 @@ export default function Workspace() {
         }
       }
 
-      if (savedRaw && warnings.some(w=>w.includes("couldn't"))) {
-        try { window.localStorage.setItem(STORAGE_KEY+'.recovery',savedRaw) }
-        catch { skipNextSaveRef.current=true }
+      if (needsRecovery && savedRaw !== null) {
+        try {
+          window.localStorage.setItem(STORAGE_KEY + '.recovery', savedRaw)
+        } catch {
+          lastSaved.current = undefined
+        }
+      }
+      if (lastSaved.current === undefined) {
+        setStorageError('Local saving is paused to protect existing data. Download a backup before leaving this page.')
       }
       setPlan(nextPlan)
       if (warnings.length > 0) setNotice(warnings.join(' '))
@@ -292,13 +342,20 @@ export default function Workspace() {
   }, [today])
 
   useEffect(() => {
-    if (!hydrated || editing) return
+    if (!hydrated || editing || !datesInRange(plan.answers) || lastSaved.current === undefined) return
     if (skipNextSaveRef.current) {
       skipNextSaveRef.current = false
       return
     }
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(plan))
+      if (window.localStorage.getItem(STORAGE_KEY) !== lastSaved.current) {
+        lastSaved.current = undefined
+        queueMicrotask(() => setStorageError('Another tab changed the plan. Saving paused. Back up this tab and reload.'))
+        return
+      }
+      const raw = JSON.stringify(plan)
+      window.localStorage.setItem(STORAGE_KEY, raw)
+      lastSaved.current = raw
       queueMicrotask(()=>setStorageError(''))
     } catch {
       queueMicrotask(()=>setStorageError('Local saving failed. Download a backup before leaving this page.'))
@@ -312,7 +369,7 @@ export default function Workspace() {
   )
   const selectedKey = selectedSchools.map((uni) => uni.id).join('|')
 
-  const effectiveOrd = !answers.ordUnknown && isIsoDate(answers.ord) ? answers.ord : ''
+  const effectiveOrd = !answers.ordUnknown && isPlanDate(answers.ord) ? answers.ord : ''
   const effectiveStatus: NsStatus =
     answers.nsStatus === 'Completed' || (effectiveOrd !== '' && effectiveOrd <= today)
       ? 'Completed'
@@ -322,8 +379,8 @@ export default function Workspace() {
 
   let enlistmentError = ''
   if (answers.nsStatus !== 'Completed' && answers.enlistment) {
-    if (!isIsoDate(answers.enlistment)) {
-      enlistmentError = 'Enter a valid enlistment date (YYYY-MM-DD).'
+    if (!isPlanDate(answers.enlistment)) {
+      enlistmentError = 'Enter an enlistment date from 2000 through 2100.'
     } else if (answers.nsStatus === 'Serving' && answers.enlistment > today) {
       enlistmentError = 'That enlistment date is in the future. Choose Awaiting enlistment if you have not enlisted yet.'
     } else if (answers.nsStatus === 'Awaiting' && answers.enlistment < today) {
@@ -335,14 +392,14 @@ export default function Workspace() {
   if (!answers.ordUnknown) {
     if (!answers.ord) {
       ordError = `Enter your ORD date, or select “${ordUnknownLabel}”.`
-    } else if (!isIsoDate(answers.ord)) {
-      ordError = 'Enter a valid ORD date (YYYY-MM-DD).'
+    } else if (!isPlanDate(answers.ord)) {
+      ordError = 'Enter an ORD date from 2000 through 2100.'
     } else if (answers.nsStatus === 'Completed' && answers.ord > today) {
       ordError = 'That ORD date is in the future. Choose Serving or Awaiting enlistment, or update the date.'
     } else if (answers.nsStatus !== 'Completed' && answers.ord <= today) {
       ordError = 'This ORD date has arrived or passed. Set your NS status to Completed.'
     } else if (
-      answers.enlistment && isIsoDate(answers.enlistment) &&
+      answers.nsStatus !== 'Completed' && answers.enlistment && isIsoDate(answers.enlistment) &&
       answers.ord <= answers.enlistment
     ) {
       ordError = 'ORD must be after your enlistment date.'
@@ -357,11 +414,15 @@ export default function Workspace() {
   const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function'
 
   function updateAnswers(patch: Partial<Answers>): void {
-    setPlan((prev) => ({ ...prev, answers: { ...prev.answers, ...patch } }))
+    setPlan(prev => {
+      const answers = { ...prev.answers, ...patch }
+      if (answers.nsStatus === 'Completed' && !isPlanDate(answers.enlistment)) answers.enlistment = ''
+      return { ...prev, answers }
+    })
   }
 
   function handleOrdChange(ord: string) {
-    updateAnswers({ ord, ordUnknown: false, ...(isIsoDate(ord) && ord <= today && { nsStatus: 'Completed' }) })
+    updateAnswers({ ord, ordUnknown: false, ...(isPlanDate(ord) && ord <= today && { nsStatus: 'Completed' }) })
   }
 
   function handleUnknownChange(ordUnknown: boolean) {
@@ -374,6 +435,10 @@ export default function Workspace() {
   }
 
   function handlePrimary(): void {
+    if (plan.step === 1 && (ordError || enlistmentError)) {
+      setPlan(prev => ({ ...prev, step: 0 }))
+      return
+    }
     if (stepInvalid) return
     if (plan.step === 0) {
       setPlan((prev) => ({ ...prev, step: 1 }))
@@ -455,7 +520,12 @@ export default function Workspace() {
   function handleDownloadBackup(): void {
     try {
       const payload = { app: 'ordinary', exportedAt: new Date().toISOString(), ...plan }
-      download(`ordinary-plan-${today}.json`, JSON.stringify(payload, null, 2), 'application/json')
+      const json = JSON.stringify(payload)
+      if (new Blob([json]).size > BACKUP_MAX_BYTES) {
+        setRestoreMessage('')
+        return setRestoreError('This plan exceeds the 1 MB restore limit. Shorten notes or tasks before downloading.')
+      }
+      download(`ordinary-plan-${today}.json`, json, 'application/json')
       setRestoreError('')
       setRestoreMessage('Backup downloaded. It includes personal plan data, so keep it private.')
     } catch {
@@ -499,7 +569,7 @@ export default function Workspace() {
     }
     if(!window.confirm('Replace this device’s current plan and progress with the backup?'))return
     replacePlan(restored)
-    setRestoreMessage('Backup restored on this device.')
+    setNotice('Backup loaded. Check any storage warning before leaving this page.')
   }
 
   function replacePlan(next: PlanState) {
@@ -520,13 +590,19 @@ export default function Workspace() {
     try {
       window.localStorage.removeItem(STORAGE_KEY+'.recovery')
       window.localStorage.removeItem(STORAGE_KEY)
+      lastSaved.current = null
+      setStorageError('')
     } catch {
+      lastSaved.current = undefined
       setStorageError('Storage access blocked. Clear site data in your browser to remove any saved copy.')
     }
     skipNextSaveRef.current = true
     replacePlan(createDefaultPlan(today))
     setNotice('Plan reset. Check any storage warning above.')
   }
+
+  // The build and the initial browser render can fall in different Singapore years.
+  if (!hydrated) return <main className={styles.page} aria-busy="true">Loading your plan…</main>
 
   const showOnboarding = !plan.onboarded || editing
   const countdownText =
@@ -572,8 +648,7 @@ export default function Workspace() {
                   <>
                     <p className={styles.sharedCopy}>
                       Only this shortlist travelled in the link. ORD dates, grades,
-                      notes and progress were never included. Cloning replaces your
-                      selected schools on this device.
+                      notes and progress were never included. {plan.onboarded ? 'Cloning adds schools to your shortlist.' : 'Cloning replaces your draft shortlist.'}
                     </p>
                     <div className={styles.chips}>
                       {universities.filter((uni) => incomingShare.ids.includes(uni.id))
@@ -697,7 +772,7 @@ export default function Workspace() {
                             Enlistment date{' '}
                             <span className={styles.optional}>Optional</span>
                           </label>
-                          <input id="enlistment" className={styles.control} type="date" value={answers.enlistment}
+                          <input id="enlistment" className={styles.control} type="date" min="2000-01-01" max="2100-12-31" value={answers.enlistment}
                             onChange={(event) => updateAnswers({ enlistment: event.target.value }) }
                             aria-invalid={enlistmentError ? true : undefined}
                             aria-describedby={ enlistmentError ? 'enlistment-error' : undefined } />
@@ -712,7 +787,7 @@ export default function Workspace() {
 
                       <div className={`${styles.field} ${ answers.nsStatus === 'Completed' ? styles.fieldFull : '' }`}>
                         <label className={styles.label} htmlFor="ord">ORD date</label>
-                        <input id="ord" className={styles.control} type="date" value={answers.ord} disabled={answers.ordUnknown}
+                        <input id="ord" className={styles.control} type="date" min="2000-01-01" max="2100-12-31" value={answers.ord} disabled={answers.ordUnknown}
                           onChange={(event) => handleOrdChange(event.target.value)} aria-invalid={ordError ? true : undefined}
                           aria-describedby={ordError ? 'ord-error' : 'ord-help'} />
                         <label className={styles.inlineCheck}>
@@ -969,7 +1044,10 @@ export default function Workspace() {
                   setPlan(prev=>{
                     const checklist={...prev.progress.checklist}
                     for(const id of Object.keys(checklist))if(id.startsWith('return:')&&!ids.includes(id.slice(7)))delete checklist[id]
-                    for(const id of ids)checklist['return:'+id]??={done:true,doneAt:now}
+                    for (const id of ids) {
+                      const key = 'return:' + id
+                      if (!checklist[key]?.done) checklist[key] = { done: true, doneAt: now }
+                    }
                     return {...prev,progress:{...prev.progress,checklist}}
                   })
                 }}/>}
@@ -979,7 +1057,7 @@ export default function Workspace() {
               )}
 
               {tab === 'progress' && (
-                <Progress key={answers.qualification+selectedKey} schools={selectedSchools} value={plan.progress}
+                <Progress key={answers.qualification+selectedKey} schools={selectedSchools} today={today} value={plan.progress}
                   onChange={(value) => setPlan((prev) => ({ ...prev, progress: value })) } />
               )}
 

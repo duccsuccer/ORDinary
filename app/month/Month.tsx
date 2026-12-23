@@ -48,10 +48,10 @@ export default function Month({ events, today }: MonthProps) {
     () => (view ? buildMonthGrid(view.year, view.month).map((dates) => markWeek(dates, filtered)) : []),
     [view, filtered],
   )
-  const milestone = useMemo(() => nextMilestone(filtered, validToday), [filtered, validToday])
   const gridDates = useMemo(() => weeks.flatMap((week) => week.cells.map((cell) => cell.date)), [weeks])
   const selectedEvents = selected ? eventsOnDay(filtered, selected) : []
   const prefix = view ? `${String(view.year).padStart(4, '0')}-${String(view.month + 1).padStart(2, '0')}-` : ''
+  const milestone = nextMilestone(filtered, selected ? addDays(selected, 1) : prefix + '01')
   const focusDate = cursor && gridDates.includes(cursor)
     ? cursor
     : (gridDates.find((date) => date.startsWith(prefix)) ?? gridDates[0] ?? null)
@@ -80,7 +80,7 @@ export default function Month({ events, today }: MonthProps) {
 
   function handleDayKey(event: KeyboardEvent<HTMLButtonElement>, date: string) {
     let target: string | null = null
-    if (event.key in MOVES) target = addDays(date, MOVES[event.key])
+    if (Object.hasOwn(MOVES, event.key)) target = addDays(date, MOVES[event.key])
     else if (event.key === 'Home') target = addDays(date, -weekdayIndex(date))
     else if (event.key === 'End') target = addDays(date, 6 - weekdayIndex(date))
     if (!target) return

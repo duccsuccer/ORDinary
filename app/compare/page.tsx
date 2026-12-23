@@ -4,6 +4,7 @@ import { useId, useMemo, useState } from 'react'
 import Opportunities from '../Opportunities'
 import QualificationPicker from '../QualificationPicker'
 import {schoolsFor,type Route} from '../../lib/qualifications'
+import { applicationWindow } from '../../lib/dates'
 import type { Uni } from '../../lib/types'
 import { buildWindowAxis, feeFacts, formatDay, groupTopics, windowGeometry } from './logic'
 import styles from './compare.module.css'
@@ -136,8 +137,8 @@ export default function ComparePage() {
                       { uni: left, barClass: styles.barA },
                       { uni: right, barClass: styles.barB },
                     ].map(({ uni, barClass }) => {
-                      const geometry = windowGeometry(uni.open, uni.close, axis)
-                      const hasRange = Boolean((geometry && uni.open && uni.close) || uni.open || uni.close)
+                      const { open, close } = applicationWindow(uni)
+                      const geometry = close ? windowGeometry(open ?? undefined, close, axis) : null
                       return (
                         <div key={uni.id} className={styles.windowRow}>
                           <div className={styles.windowMeta}>
@@ -146,8 +147,8 @@ export default function ComparePage() {
                               <span className={styles.windowName}>{uni.name}</span>
                             </span>
                             <span className={styles.windowRange}>
-                              {hasRange
-                                ? `${uni.open?formatDay(uni.open):'Results release'} → ${formatDay(uni.close)}${
+                              {close
+                                ? `${open ? formatDay(open) : 'Results release'} → ${formatDay(close)}${
                                     geometry?.days ? ` · ${geometry.days} days` : ''
                                   }`
                                 : 'Window not published'}
@@ -159,7 +160,7 @@ export default function ComparePage() {
                             ))}
                             {geometry ? (
                               <span className={`${styles.bar} ${barClass}`} style={{ left: `${geometry.left}%`, width: `${geometry.width}%` }}
-                                title={`${uni.id}: ${formatDay(uni.open)} to ${formatDay(uni.close)}`} />
+                                title={`${uni.id}: ${open ? formatDay(open) : 'Results release'} to ${formatDay(close)}`} />
                             ) : null}
                           </div>
                         </div>

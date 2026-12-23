@@ -5,8 +5,8 @@
 import type { Uni } from '../../lib/types'
 import type { CalendarEvent } from '../../lib/export'
 
-import { diffDays, formatDisplayDate, isValidIsoDate, parseIsoDate } from '../../lib/dates'
-import { safeHttpUrl } from '../../lib/export'
+import { applicationWindow, diffDays, formatDisplayDate, isValidIsoDate } from '../../lib/dates'
+import { normalizeEvents, safeHttpUrl } from '../../lib/export'
 export { addDaysIso, diffDays, formatDisplayDate, isValidIsoDate, parseIsoDate, shiftMonthsIso } from '../../lib/dates'
 
 export const NS_STATUSES = ['Serving', 'Awaiting', 'Completed'] as const
@@ -209,14 +209,11 @@ export function getAllFacts(school: Uni): EvidenceFact[] {
 }
 
 export function windowState(school: Uni, today: string): WindowState {
-  const open = parseIsoDate(school?.open)
-  const close = parseIsoDate(school?.close)
-  const now = parseIsoDate(today)
-  if (close!==null && open===null && now!==null && now>close)return 'closed'
-  if (open === null || close === null || now === null || open > close) return 'unknown'
-  if (now < open) return 'upcoming'
-  if (now > close) return 'closed'
-  return 'open'
+  const { open, close } = applicationWindow(school)
+  if (!close || !isValidIsoDate(today)) return 'unknown'
+  if (today > close) return 'closed'
+  if (!open) return 'unknown'
+  return today < open ? 'upcoming' : 'open'
 }
 
 function schoolName(school: Uni): string {
@@ -233,11 +230,8 @@ function schoolId(school: Uni): string {
  */
 export function recommendForSchool(school: Uni, input: OverviewInput): Recommendation {
   const todayValid = isValidIsoDate(input.today)
-  const openValid = isValidIsoDate(school?.open)
-  const closeValid = isValidIsoDate(school?.close)
+  const { open, close } = applicationWindow(school)
   const window = windowState(school, input.today)
-  const open = openValid ? school.open! : null
-  const close = closeValid ? school.close! : null
   const report = isValidIsoDate(school?.report) ? school.report! : null
   const ord = isValidIsoDate(input.ord) ? input.ord : null
   const nsStatus = toNsStatus(input.status)
@@ -261,7 +255,23 @@ export function recommendForSchool(school: Uni, input: OverviewInput): Recommend
     )
   }
 
-  if (!school.open && close && school.resultsRelease) {
+  if (!nsStatus) {
+    return recommend('INSUFFICIENT_INFORMATION',
+      'Your NS status is not recognised, so the planner cannot tell whether you are serving, awaiting enlistment or completed.',
+      'Choose a valid NS status (Serving, Awaiting or Completed).',
+    )
+  }
+
+  if (window === 'open' && (
+    (nsStatus === 'Completed' && input.ord && (!ord || ord > input.today)) ||
+    (nsStatus === 'Serving' && ord && ord <= input.today)
+  )) {
+    return recommend('INSUFFICIENT_INFORMATION',
+      'Your NS status and ORD date disagree, so the planner cannot confirm how service affects this application.',
+      'Check your ORD date and NS status before relying on this recommendation.')
+  }
+
+  if (!open && close) {
     if (window === 'closed') return recommend('WAIT_FOR_NEXT_CYCLE',
       `The application deadline was ${formatDisplayDate(close)}.`,
       'Check the next cycle with admissions.')
@@ -269,17 +279,10 @@ export function recommendForSchool(school: Uni, input: OverviewInput): Recommend
       `Opening depends on Singapore A-Level results release. The published deadline is ${formatDisplayDate(close)}.`,
       `Check the ${school.id} application portal on results day and confirm the closing time.`)
   }
-  if (!openValid || !closeValid || window === 'unknown') {
+  if (!open || !close || window === 'unknown') {
     return recommend('INSUFFICIENT_INFORMATION',
       `${name}'s application window dates are missing or not yet verified, so no deadline or next step can be confirmed.`,
       'Check the official admissions page and add verified application dates.',
-    )
-  }
-
-  if (!nsStatus) {
-    return recommend('INSUFFICIENT_INFORMATION',
-      'Your NS status is not recognised, so the planner cannot tell whether you are serving, awaiting enlistment or completed.',
-      'Choose a valid NS status (Serving, Awaiting or Completed).',
     )
   }
 
@@ -351,7 +354,7 @@ export function recommendForSchool(school: Uni, input: OverviewInput): Recommend
     }
     return recommend('CONFIRM_WITH_UNIVERSITY',
       `Your ORD (${ordText}) falls after ${name}'s published reporting date (${reportText}) for the ${report.slice(0, 4)} intake. NS completion would come too late for normal reporting, so a place is not guaranteed to carry over. Check reservation and reconfirmation before applying or accepting.`,
-      school.id==='NUS' && report==='2027-08-02' && school.sources[school.reportSource!]?.url.includes('nus.edu.sg/') ?
+      school.id === 'NUS' && report === '2027-08-02' && isNusPolicy(school) ?
         `Apply by ${closeText}. If you accept an offer, follow NUS confirmation instructions and request a change of enrolment year to keep your reserved place for a later intake.` :
         `Ask ${name} whether your offer can be reserved and reconfirmed for a later intake, before ${
         window === 'open' ? `the window closes on ${closeText}` : `applying when the window opens on ${openText}`
@@ -385,6 +388,11 @@ export function recommendForSchool(school: Uni, input: OverviewInput): Recommend
   return recommend('WAIT_FOR_NEXT_CYCLE',
     `${name}'s application window closed on ${closeText}. Your ORD (${ordText}) is before the published reporting date (${reportText}), but next-cycle dates are not published here.`,
     `Watch for ${name}'s next application window; do not assume an intake or deadline.`, 'before-report')
+}
+
+function isNusPolicy(school: Uni) {
+  const url = getSourceUrl(school, school.reportSource)
+  return !!url && /(^|\.)nus\.edu\.sg$/.test(new URL(url).hostname)
 }
 
 function firstSafeSourceUrl(school: Uni): string | undefined {
@@ -474,17 +482,14 @@ export function buildWarnings(schools: Uni[], input: OverviewInput): Warning[] {
     if (!school) continue
     const id = schoolId(school)
     const name = schoolName(school)
-    const openValid = isValidIsoDate(school.open)
-    const closeValid = isValidIsoDate(school.close)
+    const { open, close } = applicationWindow(school)
     const window = windowState(school, input.today)
     const windowUrl = firstSafeSourceUrl(school)
     const report = isValidIsoDate(school.report) ? school.report : null
     const reportUrl = getSourceUrl(school, school.reportSource) ?? windowUrl
-    const open = openValid ? school.open! : null
-    const close = closeValid ? school.close! : null
     const ord = ordValid ? input.ord : null
 
-    if ((!openValid && !school.resultsRelease) || !closeValid || (open && close && open>close)) {
+    if (!close) {
       if (todayValid) {
         warnings.push({
           id: `${id}:dates`,
@@ -502,15 +507,15 @@ export function buildWarnings(schools: Uni[], input: OverviewInput): Warning[] {
       if (window === 'open') openIds.push(id)
 
       const length = open ? diffDays(open, close!) : null
-      if (length !== null && length >= 0 && length <= 21) {
+      if (length !== null && length >= 0 && length < 21 && (window === 'open' || window === 'upcoming')) {
         warnings.push({
           id: `${id}:short-window`,
           severity: 'advisory',
           title: `${id} has a short application window (${length + 1} days)`,
           what: `${name}'s application window runs from ${formatDisplayDate(open!)} to ${formatDisplayDate(close!)}.`,
           why: 'Short windows leave little room for documents, payments and corrections.',
-          action: 'Prepare documents and payment before the window opens.',
-          when: `Opens ${formatDisplayDate(open!)}`,
+          action: window === 'open' ? 'Check your documents and payment before the deadline.' : 'Prepare documents and payment before the window opens.',
+          when: window === 'open' ? `Closes ${formatDisplayDate(close)}` : `Opens ${formatDisplayDate(open)}`,
           schoolId: id,
           url: windowUrl,
         })
@@ -584,23 +589,19 @@ export function buildWarnings(schools: Uni[], input: OverviewInput): Warning[] {
     }
 
     if (todayValid && Array.isArray(school.sources)) {
-      const checkDates = school.sources.map((source) => source?.checked).filter((checked): checked is string => isValidIsoDate(checked))
-      if (checkDates.length > 0) {
-        const mostRecent = checkDates.sort((a, b) => (a < b ? 1 : a > b ? -1 : 0))[0]
-        const age = diffDays(mostRecent, input.today)
-        if (age !== null && age > 180) {
-          warnings.push({
-            id: `${id}:stale`,
-            severity: 'advisory',
-            title: `${id} sources were last checked over 6 months ago`,
-            what: `The most recent recorded check date is ${formatDisplayDate(mostRecent)}.`,
-            why: 'Admission dates, fees and NS policies can change between cycles.',
-            action: 'Re-open the official source and verify the dates before acting.',
-            when: 'Now',
-            schoolId: id,
-            url: windowUrl,
-          })
-        }
+      const stale = school.sources.find(source => {
+        if (!source || !isValidIsoDate(source.checked)) return false
+        return (diffDays(source.checked, input.today) ?? 0) > 180
+      })
+      if (stale) {
+        warnings.push({
+          id: `${id}:stale`, severity: 'advisory', schoolId: id,
+          title: `${id} has evidence older than 180 days`,
+          what: `${stale.title} was checked on ${formatDisplayDate(stale.checked)}.`,
+          why: 'Admission dates, fees and NS policies can change between cycles.',
+          action: 'Re-open the official source and verify the dates before acting.',
+          when: 'Now', url: isSafeHttpUrl(stale.url) ? stale.url : undefined,
+        })
       }
     }
   }
@@ -625,7 +626,7 @@ export function dedupeWarnings(warnings: Warning[]): Warning[] {
   const byId = new Map<string, Warning>()
   for (const warning of Array.isArray(warnings) ? warnings : []) {
     if (!warning || typeof warning.id !== 'string' || warning.id === '') continue
-    if (!(warning.severity in SEVERITY_RANK)) continue
+    if (!Object.hasOwn(SEVERITY_RANK, warning.severity)) continue
     const previous = byId.get(warning.id)
     if (!previous || SEVERITY_RANK[warning.severity] > SEVERITY_RANK[previous.severity]) {
       byId.set(warning.id, warning)
@@ -679,32 +680,22 @@ export function ordCountdown(status: string, ord: string, today: string): OrdCou
 /** Published dates only: application windows, reporting dates and the user's ORD. */
 export function buildCalendarEvents(schools: Uni[], input: OverviewInput): CalendarEvent[] {
   const events: CalendarEvent[] = []
-  const seen = new Set<string>()
-  const add = (event: CalendarEvent) => {
-    if (seen.has(event.id)) return
-    seen.add(event.id)
-    events.push(event)
-  }
-
   for (const school of Array.isArray(schools) ? schools : []) {
     if (!school) continue
     const id = schoolId(school)
     const windowUrl = firstSafeSourceUrl(school)
-    if (isValidIsoDate(school.open) && isValidIsoDate(school.close) && school.open <= school.close) {
-      add({
-        id: `${id.toLowerCase()}-application-window-${school.open}`,
-        title: `${id} application window (closes ${formatDisplayDate(school.close)})`,
-        start: school.open,
-        end: school.close,
-        url: windowUrl,
+    const { open, close } = applicationWindow(school)
+    if (open && close) {
+      events.push({
+        id: `${id.toLowerCase()}-application-window-${open}`,
+        title: `${id} application window (closes ${formatDisplayDate(close)})`,
+        start: open, end: close, url: windowUrl,
       })
+    } else if (close) {
+      events.push({ id: `${id.toLowerCase()}-deadline-${close}`, title: `${id} application deadline`, start: close, url: windowUrl })
     }
-    if(!school.open && school.resultsRelease && isValidIsoDate(school.close))add({
-      id:`${id.toLowerCase()}-deadline-${school.close}`, title:`${id} application deadline`,
-      start:school.close,url:windowUrl
-    })
     if (isValidIsoDate(school.report)) {
-      add({
+      events.push({
         id: `${id.toLowerCase()}-reporting-${school.report}`,
         title: `${id} reporting date (published)`,
         start: school.report,
@@ -715,15 +706,18 @@ export function buildCalendarEvents(schools: Uni[], input: OverviewInput): Calen
   }
 
   if (isValidIsoDate(input.ord)) {
-    add({ id: 'ord-national-service', title: 'ORD (National Service)', start: input.ord, end: input.ord })
+    events.push({ id: 'ord-national-service', title: 'ORD (National Service)', start: input.ord, end: input.ord })
   }
-  return events
+  return normalizeEvents(events)
 }
 
 /** Multi-year timeline with application bars clipped per calendar year. */
 export function buildTimeline(schools: Uni[], input: OverviewInput): TimelineYear[] {
   const safeSchools = (Array.isArray(schools) ? schools : []).filter(Boolean)
-  const dates = [input.today, input.ord, ...safeSchools.flatMap(s => [s.open, s.close, s.report])].filter(isValidIsoDate)
+  const dates = [input.today, input.ord, ...safeSchools.flatMap(s => {
+    const { open, close } = applicationWindow(s)
+    return [open, close, s.report]
+  })].filter(isValidIsoDate)
   if (dates.length === 0) return []
 
   const years = dates.map((d) => Number(d.slice(0, 4)))
@@ -744,8 +738,9 @@ export function buildTimeline(schools: Uni[], input: OverviewInput): TimelineYea
 
     for (const school of safeSchools) {
       const id = schoolId(school)
-      const { open, close, report } = school
-      if (isValidIsoDate(open) && isValidIsoDate(close) && open <= close && close >= yearStart && open <= yearEnd) {
+      const { open, close } = applicationWindow(school)
+      const { report } = school
+      if (open && close && close >= yearStart && open <= yearEnd) {
         const start = open < yearStart ? yearStart : open
         const end = close > yearEnd ? yearEnd : close
         const left = pct(start)
@@ -762,7 +757,7 @@ export function buildTimeline(schools: Uni[], input: OverviewInput): TimelineYea
     }
     addMarker('ord', input.ord, 'ORD (National Service)')
 
-    function addMarker(kind: TimelineMarker['kind'], date: string | undefined, label: string, schoolId?: string) {
+    function addMarker(kind: TimelineMarker['kind'], date: string | null | undefined, label: string, schoolId?: string) {
       if (!isValidIsoDate(date) || date < yearStart || date > yearEnd) return
       const key = schoolId ? `${schoolId}:${kind}:${date}` : `${kind}:${date}`
       milestones.push({ key, kind, ...(schoolId && { schoolId }), label, date, left: pct(date), daysFromToday: diffDays(input.today, date) })
@@ -804,7 +799,7 @@ export function simulateOrd(schools: Uni[], input: OverviewInput, whatIfOrd: str
   const safeSchools = (Array.isArray(schools) ? schools : []).filter(Boolean)
   const items: SimulationItem[] = safeSchools.map((school) => {
     const base = recommendForSchool(school, input)
-    const whatIf = recommendForSchool(school, { ...input, status: 'Serving', ord: whatIfOrd })
+    const whatIf = recommendForSchool(school, { ...input, status: isValidIsoDate(input.today) && whatIfOrd <= input.today ? 'Completed' : 'Serving', ord: whatIfOrd })
     const report = isValidIsoDate(school.report) ? school.report : null
     return {
       schoolId: base.schoolId,
@@ -815,7 +810,7 @@ export function simulateOrd(schools: Uni[], input: OverviewInput, whatIfOrd: str
       whatIfLabel: whatIf.label,
       whatIfReasoning: whatIf.reasoning,
       whatIfNextAction: whatIf.nextAction,
-      changed: base.state !== whatIf.state,
+      changed: base.state !== whatIf.state || base.matriculation !== whatIf.matriculation,
       report,
       gapToReport: report ? diffDays(whatIfOrd, report) : null,
       whatIfWindow: whatIf.window,

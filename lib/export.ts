@@ -1,7 +1,7 @@
 // Pure calendar export and share-link helpers (MASTER_PROMPT §20).
 // No DOM, storage or network access: safe on server and client.
 
-import { addDays, isValidIsoDate as isDate } from './dates'
+import { addDaysIso, isValidIsoDate as isDate } from './dates'
 
 export type CalendarEvent = {
   id: string
@@ -9,6 +9,27 @@ export type CalendarEvent = {
   start: string
   end?: string
   url?: string
+}
+
+export type NormalizedEvent = CalendarEvent & { end: string }
+
+// The planner, month view and ICS export must agree on the same set of events.
+export function normalizeEvents(events: CalendarEvent[]): NormalizedEvent[] {
+  const out: NormalizedEvent[] = []
+  const seen = new Set<string>()
+  for (const event of Array.isArray(events) ? events : []) {
+    if (!event || typeof event !== 'object') continue
+    if (typeof event.id !== 'string' || event.id.trim() === '') continue
+    if (typeof event.title !== 'string' || event.title.trim() === '') continue
+    if (!isDate(event.start)) continue
+    if (seen.has(event.id)) continue
+    const end = isDate(event.end) && event.end >= event.start ? event.end : event.start
+    if (!addDaysIso(end, 1)) continue
+    seen.add(event.id)
+    const url = safeHttpUrl(event.url)
+    out.push({ id: event.id, title: event.title.trim(), start: event.start, end, ...(url ? { url } : {}) })
+  }
+  return out
 }
 
 const DEFAULT_TZ = 'Asia/Singapore'
@@ -62,7 +83,8 @@ function foldLine(line: string): string {
 }
 
 function stableUid(id: string): string {
-  return `${id.replace(/[^A-Za-z0-9._@-]/g, '-')}@ordinary`
+  // Escape UTF-16 code units, including the escape prefix, without changing existing planner IDs.
+  return id.replace(/[^A-Za-z0-9._@-]/g, c => '~' + c.charCodeAt(0).toString(16).padStart(4, '0')) + '@ordinary'
 }
 
 /**
@@ -91,24 +113,15 @@ export function calendar(events: CalendarEvent[], reminder = false): string {
     'END:VTIMEZONE',
   ]
 
-  const seen = new Set<string>()
-  for (const event of Array.isArray(events) ? events : []) {
-    if (!event || typeof event !== 'object') continue
-    if (typeof event.id !== 'string' || event.id.trim() === '') continue
-    if (typeof event.title !== 'string' || event.title.trim() === '') continue
-    if (!isDate(event.start)) continue
+  for (const event of normalizeEvents(events)) {
     const uid = stableUid(event.id)
-    if (seen.has(uid)) continue
-    seen.add(uid)
-
-    const end = isDate(event.end) && event.end >= event.start ? event.end : event.start
-    const url = safeHttpUrl(event.url)
-
+    const exclusiveEnd = addDaysIso(event.end, 1)!
+    const url = event.url
     lines.push('BEGIN:VEVENT')
     lines.push(`UID:${uid}`)
     lines.push(`DTSTAMP:${new Date().toISOString().replace(/[-:]|\.\d{3}/g,'')}`)
     lines.push(`DTSTART;VALUE=DATE:${icsDate(event.start)}`)
-    lines.push(`DTEND;VALUE=DATE:${icsDate(addDays(end, 1))}`)
+    lines.push(`DTEND;VALUE=DATE:${icsDate(exclusiveEnd)}`)
     lines.push(`SUMMARY:${escapeText(event.title)}`)
     if (url) lines.push(`URL:${url.replace(/\r|\n/g, '')}`)
     if (reminder) {
@@ -156,10 +169,12 @@ export function share(ids: string[]): string {
     if (value === '' || seen.has(value)) continue
     seen.add(value)
     clean.push(value)
-    if (clean.length >= SHARE_MAX_IDS) break
+    if (clean.length > SHARE_MAX_IDS) throw new RangeError('Too many universities to share')
   }
   const bytes = new TextEncoder().encode(JSON.stringify({ v: SHARE_VERSION, ids: clean }))
-  return `/plan#share=${encodeBase64Url(bytes)}`
+  const token = encodeBase64Url(bytes)
+  if (token.length > SHARE_MAX_TOKEN) throw new RangeError('Shortlist exceeds the link size limit')
+  return `/plan#share=${token}`
 }
 
 /**

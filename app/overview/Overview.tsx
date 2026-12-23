@@ -9,6 +9,7 @@ import { buildOverview, defaultTimelineYear, formatDateRange, formatDisplayDate,
   type TimelineMarker, type Warning } from './engine'
 import { download } from '../download'
 import Opportunities from '../Opportunities'
+import { needsApplication } from '../progress/status'
 import Month from '../month/Month'
 import css from './Overview.module.css'
 
@@ -51,7 +52,8 @@ function windowStatusText(rec: Recommendation): string {
     return 'Upcoming'
   }
   if (rec.window === 'closed') return 'Closed'
-  return 'Dates unpublished'
+  if (rec.close && !rec.open) return 'Opens on results release'
+  return rec.close ? 'Check dates' : 'Dates unpublished'
 }
 
 function daysToCloseText(rec: Recommendation): string {
@@ -189,9 +191,22 @@ export default function Overview({ schools, ord, status, today, fundingFirst, tr
     }
   }
 
-  const outstanding=schoolList.filter(s=>['Interested','Preparing','Application started'].includes(tracked[s.id]?.status??'Interested'))
+  const outstandingFor = (id: string) => needsApplication(tracked[id]?.status)
+  const outstanding = schoolList.filter(s => outstandingFor(s.id))
   const active=outstanding.length===schoolList.length?model:buildOverview(outstanding,input)
   const top=active.top
+  function progressAdvice(id: string) {
+    switch (tracked[id]?.status) {
+      case 'Reserved':
+      case 'Accepted': return 'Review the returning NSman checklist and confirm your enrolment instructions.'
+      case 'Payment pending': return 'Check the fee deadline and payment receipt in the application portal.'
+      case 'Offered': return 'Check your offer letter for the acceptance deadline and any conditions.'
+      case 'Interview scheduled': return 'Check your interview invitation and preparation requirements.'
+      case 'Withdrawn':
+      case 'Rejected': return 'Review the outcome and check any options with admissions.'
+      default: return 'Check the application portal for updates and any outstanding requirements.'
+    }
+  }
   const payments=schoolList.filter(s=>tracked[s.id]?.status==='Payment pending')
 
   return (
@@ -399,7 +414,7 @@ export default function Overview({ schools, ord, status, today, fundingFirst, tr
                     {TIMELINE_STATE_LABELS[selectedBar.state]}
                     {selectedBar.state === 'open' && selectedBar.schoolId ? ' — closing dates are inclusive in Singapore.' : '.'}
                   </p>
-                  {selectedRec ? <p>{selectedRec.reasoning}</p> : null}
+                  {selectedRec ? <p>{outstandingFor(selectedRec.schoolId) ? selectedRec.reasoning : progressAdvice(selectedRec.schoolId)}</p> : null}
                 </div>
                 {selectedBar.url && isSafeHttpUrl(selectedBar.url) ? (
                   <a href={selectedBar.url} target="_blank" rel="noopener noreferrer">
@@ -460,18 +475,18 @@ export default function Overview({ schools, ord, status, today, fundingFirst, tr
                     <span className={css.windowBadge} data-window={rec.window}>{windowStatusText(rec)}</span>
                   </header>
 
-                  <div className={css.recBlock}><h4>{tracked[rec.schoolId]?.status ?? rec.label}</h4><p>{rec.reasoning}</p></div>
+                  <div className={css.recBlock}><h4>{tracked[rec.schoolId]?.status ?? rec.label}</h4>{outstandingFor(rec.schoolId) && <p>{rec.reasoning}</p>}</div>
 
                   <dl className={css.dateGrid}>
                     <div><dt>Application window</dt><dd>{formatDateRange(rec.open, rec.close)}</dd></div>
                     <div><dt>Days to close</dt><dd>{daysToCloseText(rec)}</dd></div>
                     <div><dt>Published reporting date</dt><dd>{rec.report ? formatDisplayDate(rec.report) : 'Not verified'}</dd></div>
-                    <div><dt>ORD to reporting</dt><dd>{gapText(rec.gapToReport)}</dd></div>
+                    <div><dt>ORD to reporting</dt><dd>{rec.report && !rec.ord ? 'ORD date not provided' : gapText(rec.gapToReport)}</dd></div>
                   </dl>
 
                   <p className={css.nextStep}>
                     <ArrowRight aria-hidden="true" size={16} />
-                    <span><strong>Next step:</strong> {rec.nextAction}</span>
+                    <span><strong>Next step:</strong> {outstandingFor(rec.schoolId) ? rec.nextAction : progressAdvice(rec.schoolId)}</span>
                   </p>
 
                   {schoolWarnings.length > 0 ? (
@@ -572,7 +587,7 @@ export default function Overview({ schools, ord, status, today, fundingFirst, tr
               </button>
             </div>
             <p className={css.hint}>
-              Evaluated as if you are serving NS until the chosen date. Current plan uses status “{status || 'not set'}
+              Dates up to today use completed NS. Later dates use serving NS. Current plan uses status “{status || 'not set'}
               ”{isValidIsoDate(ord) ? ` and ORD ${formatDisplayDate(ord)}` : ' with no valid ORD date'}.
             </p>
           </div>
