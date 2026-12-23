@@ -1,0 +1,4 @@
+# Gates
+`pnpm test` (currently 6 Vitest files, 92 tests) covers the planning engine, month calendar, comparison logic, progress schema and export/fragment codec. `pnpm check` runs strict TypeScript. `pnpm lint` runs ESLint. `pnpm build` verifies the production static build.
+
+Against a production preview on port 3131: `tests/journey.mjs` covers the poly onboarding-to-share/backup journey at mobile width; `tests/routes.mjs` covers A-Level and IB at 320px, calendar keyboard navigation, ICS exports, returning-NSman persistence, axe scans and 320-1920px overflow; `tests/visual.mjs '' plan compare sources` covers screenshots and axe scans in light/dark at seven widths. Freeze time via Playwright's clock where dates matter. Lighthouse is run separately and recorded in `.swarm/VERIFICATION.md`. Verify two schools before six on future dataset changes.
