@@ -3,39 +3,12 @@ import {useState,useMemo} from 'react'
 import QualificationPicker from '../QualificationPicker'
 import {schoolsFor,type Route} from '../../lib/qualifications'
 import type { Uni } from '../../lib/types'
+import { isValidIsoDate as isIsoDate } from '../../lib/dates'
+import { safeHttpUrl as safeHref } from '../../lib/export'
 import styles from './sources.module.css'
 
 
 type UniSource = Uni['sources'][number]
-
-type EvidenceRow = {
-  uni: Uni
-  sources: UniSource[]
-  windowOk: boolean
-  windowText: string
-  reportOk: boolean
-  reportText: string
-  factsOk: boolean
-  docsOk: boolean
-  gaps: string[]
-}
-
-type LogEntry = {
-  checked: string
-  validDate: boolean
-  uniId: string
-  source: UniSource
-}
-
-function safeHref(raw: unknown): string | null {
-  if (typeof raw !== 'string' || raw.trim() === '') return null
-  try {
-    const url = new URL(raw)
-    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null
-  } catch {
-    return null
-  }
-}
 
 function sourceAt(uni: Uni, index: number | undefined): UniSource | null {
   if (typeof index !== 'number' || !Number.isInteger(index)) return null
@@ -44,11 +17,7 @@ function sourceAt(uni: Uni, index: number | undefined): UniSource | null {
   return source && typeof source === 'object' ? source : null
 }
 
-function isIsoDate(value: unknown): value is string {
-  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value))
-}
-
-function buildRow(uni: Uni): EvidenceRow {
+function buildRow(uni: Uni) {
   const sources = Array.isArray(uni.sources) ? uni.sources : []
   const facts = Array.isArray(uni.facts) ? uni.facts : []
   const docs = Array.isArray(uni.docs) ? uni.docs : []
@@ -78,28 +47,20 @@ function buildRow(uni: Uni): EvidenceRow {
   if (report) reportText = report
   if (report && !reportSource) reportText += ' · source link missing'
   if (!reportOk) {
-    gaps.push(
-      report
-        ? 'Reporting date has no linked official source.'
-        : 'Reporting / matriculation date is not yet verified.',
-    )
+    gaps.push(report ? 'Reporting date has no linked official source.' : 'Reporting / matriculation date is not yet verified.')
   }
 
-  const factsOk = facts.length > 0 && facts.every((fact) => sourceAt(uni, fact.source) !== null)
-  const docsOk = docs.length > 0 && docs.every((doc) => sourceAt(uni, doc.source) !== null)
-  if (facts.length === 0) gaps.push('No supporting facts are recorded yet.')
-  else if (!factsOk) {
-    const missing = facts.filter((fact) => sourceAt(uni, fact.source) === null).length
-    gaps.push(`${missing} fact${missing === 1 ? '' : 's'} missing a source link.`)
+  function checkLinks(items: { source: number }[], noun: string, empty: string) {
+    const missing = items.filter(item => !sourceAt(uni, item.source)).length
+    if (!items.length) gaps.push(empty)
+    else if (missing) gaps.push(`${missing} ${noun}${missing === 1 ? '' : 's'} missing a source link.`)
+    return items.length > 0 && missing === 0
   }
-  if (docs.length === 0) gaps.push('No document requirements are recorded yet.')
-  else if (!docsOk) {
-    const missing = docs.filter((doc) => sourceAt(uni, doc.source) === null).length
-    gaps.push(`${missing} document requirement${missing === 1 ? '' : 's'} missing a source link.`)
-  }
+  const factsOk = checkLinks(facts, 'fact', 'No supporting facts are recorded yet.')
+  const docsOk = checkLinks(docs, 'document requirement', 'No document requirements are recorded yet.')
   if (sources.length === 0) gaps.push('No official sources are recorded yet.')
 
-  return { uni, sources, windowOk, windowText, reportOk, reportText, factsOk, docsOk, gaps }
+  return { uni, sources, facts, docs, windowOk, windowText, reportOk, reportText, factsOk, docsOk, gaps }
 }
 
 function SourceRef({ uni, index }: { uni: Uni; index: number }) {
@@ -112,9 +73,7 @@ function SourceRef({ uni, index }: { uni: Uni; index: number }) {
   return (
     <span className={styles.ref}>
       {href ? (
-        <a href={href} className={styles.sourceLink} target="_blank" rel="noopener noreferrer">
-          {label} <span aria-hidden="true">↗</span>
-        </a>
+        <a href={href} className={styles.sourceLink} target="_blank" rel="noopener noreferrer">{label} <span aria-hidden="true">↗</span></a>
       ) : (
         <span className={styles.unlinked}>{label} — link unavailable, treat as unverified.</span>
       )}
@@ -122,30 +81,30 @@ function SourceRef({ uni, index }: { uni: Uni; index: number }) {
   )
 }
 
-export default function SourcesPage() {
-  const [qualification,setQualification]=useState<Route>('Polytechnic Diploma')
-  const universities=useMemo(()=>schoolsFor(qualification),[qualification])
-const rows = (Array.isArray(universities) ? universities : []).map(buildRow)
-
-const logEntries: LogEntry[] = rows
-  .flatMap((row) =>
-    row.sources.map((source) => ({
-      checked: typeof source.checked === 'string' ? source.checked : '',
-      validDate: isIsoDate(source.checked),
-      uniId: row.uni.id,
-      source,
-    })),
+function Coverage({ ok, detail }: { ok: boolean; detail: string }) {
+  return (
+    <td>
+      <span className={`${styles.pill} ${ok ? styles.ok : styles.gap}`}>{ok ? 'Sourced' : 'Gap'}</span>
+      <span className={styles.cellSub}>{detail}</span>
+    </td>
   )
-  .sort((a, b) => (b.validDate ? b.checked : '').localeCompare(a.validDate ? a.checked : ''))
-
-const totals = {
-  unis: rows.length,
-  sources: rows.reduce((sum, row) => sum + row.sources.length, 0),
-  facts: rows.reduce((sum, row) => sum + (Array.isArray(row.uni.facts) ? row.uni.facts.length : 0), 0),
-  docs: rows.reduce((sum, row) => sum + (Array.isArray(row.uni.docs) ? row.uni.docs.length : 0), 0),
-  gaps: rows.reduce((sum, row) => sum + row.gaps.length, 0),
 }
 
+export default function SourcesPage() {
+  const [qualification, setQualification] = useState<Route>('Polytechnic Diploma')
+  const rows = useMemo(() => schoolsFor(qualification).map(buildRow), [qualification])
+  const logEntries = rows.flatMap(row => row.sources.map(source => ({
+    checked: typeof source.checked === 'string' ? source.checked : '',
+    validDate: isIsoDate(source.checked), uniId: row.uni.id, source,
+  }))).sort((a, b) => (b.validDate ? b.checked : '').localeCompare(a.validDate ? a.checked : ''))
+
+  const totals = {
+    'Universities on file': rows.length,
+    'Official sources': logEntries.length,
+    'Recorded facts': rows.reduce((sum, row) => sum + row.facts.length, 0),
+    'Document tasks': rows.reduce((sum, row) => sum + row.docs.length, 0),
+    'Open gaps': rows.reduce((sum, row) => sum + row.gaps.length, 0),
+  }
 
   return (
     <main className={styles.page}>
@@ -166,35 +125,16 @@ const totals = {
         </header>
 
         <div className={styles.stats} aria-label="Dataset summary">
-          <div className={styles.stat}>
-            <p className={styles.statValue}>{totals.unis}</p>
-            <p className={styles.statLabel}>Universities on file</p>
-          </div>
-          <div className={styles.stat}>
-            <p className={styles.statValue}>{totals.sources}</p>
-            <p className={styles.statLabel}>Official sources</p>
-          </div>
-          <div className={styles.stat}>
-            <p className={styles.statValue}>{totals.facts}</p>
-            <p className={styles.statLabel}>Recorded facts</p>
-          </div>
-          <div className={styles.stat}>
-            <p className={styles.statValue}>{totals.docs}</p>
-            <p className={styles.statLabel}>Document tasks</p>
-          </div>
-          <div className={styles.stat}>
-            <p className={styles.statValue}>{totals.gaps}</p>
-            <p className={styles.statLabel}>Open gaps</p>
-          </div>
+          {Object.entries(totals).map(([label, value]) => (
+            <div key={label} className={styles.stat}><p className={styles.statValue}>{value}</p><p className={styles.statLabel}>{label}</p></div>
+          ))}
         </div>
 
         <section className={styles.section} id="matrix" aria-labelledby="matrix-title">
           <div className={styles.sectionHead}>
             <div>
               <p className={styles.kicker}>01 — Evidence matrix</p>
-              <h2 className={styles.h2} id="matrix-title">
-                Coverage at a glance
-              </h2>
+              <h2 className={styles.h2} id="matrix-title">Coverage at a glance</h2>
               <p className={styles.sectionNote}>
                 <strong>Sourced</strong> means the field is published with a linked official page. <strong>Gap</strong>{' '}
                 means it has not been verified — treat it as unknown and check the university&apos;s official site
@@ -203,12 +143,7 @@ const totals = {
             </div>
           </div>
 
-          <div
-            className={styles.tableWrap}
-            role="region"
-            aria-label="University evidence coverage matrix"
-            tabIndex={0}
-          >
+          <div className={styles.tableWrap} role="region" aria-label="University evidence coverage matrix" tabIndex={0}>
             <table className={styles.matrix}>
               <caption className={styles.srOnly}>
                 Coverage of application window, reporting date, facts, documents and sources for each university
@@ -226,44 +161,12 @@ const totals = {
               <tbody>
                 {rows.map((row) => (
                   <tr key={row.uni.id}>
-                    <th scope="row" className={styles.uniCell}>
-                      <span className={styles.uniId}>{row.uni.id}</span>
-                      {row.uni.name}
-                    </th>
-                    <td>
-                      <span className={`${styles.pill} ${row.windowOk ? styles.ok : styles.gap}`}>
-                        {row.windowOk ? 'Sourced' : 'Gap'}
-                      </span>
-                      <span className={styles.cellSub}>{row.windowText}</span>
-                    </td>
-                    <td>
-                      <span className={`${styles.pill} ${row.reportOk ? styles.ok : styles.gap}`}>
-                        {row.reportOk ? 'Sourced' : 'Gap'}
-                      </span>
-                      <span className={styles.cellSub}>{row.reportText}</span>
-                    </td>
-                    <td>
-                      <span className={`${styles.pill} ${row.factsOk ? styles.ok : styles.gap}`}>
-                        {row.factsOk ? 'Sourced' : 'Gap'}
-                      </span>
-                      <span className={styles.cellSub}>
-                        {Array.isArray(row.uni.facts) ? row.uni.facts.length : 0} recorded
-                      </span>
-                    </td>
-                    <td>
-                      <span className={`${styles.pill} ${row.docsOk ? styles.ok : styles.gap}`}>
-                        {row.docsOk ? 'Sourced' : 'Gap'}
-                      </span>
-                      <span className={styles.cellSub}>
-                        {Array.isArray(row.uni.docs) ? row.uni.docs.length : 0} tasks
-                      </span>
-                    </td>
-                    <td>
-                      <span className={`${styles.pill} ${row.sources.length > 0 ? styles.ok : styles.gap}`}>
-                        {row.sources.length > 0 ? 'Sourced' : 'Gap'}
-                      </span>
-                      <span className={styles.cellSub}>{row.sources.length} listed</span>
-                    </td>
+                    <th scope="row" className={styles.uniCell}><span className={styles.uniId}>{row.uni.id}</span>{row.uni.name}</th>
+                    <Coverage ok={row.windowOk} detail={row.windowText} />
+                    <Coverage ok={row.reportOk} detail={row.reportText} />
+                    <Coverage ok={row.factsOk} detail={`${row.facts.length} recorded`} />
+                    <Coverage ok={row.docsOk} detail={`${row.docs.length} tasks`} />
+                    <Coverage ok={row.sources.length > 0} detail={`${row.sources.length} listed`} />
                   </tr>
                 ))}
               </tbody>
@@ -275,9 +178,7 @@ const totals = {
           <div className={styles.sectionHead}>
             <div>
               <p className={styles.kicker}>02 — Evidence by university</p>
-              <h2 className={styles.h2} id="evidence-title">
-                Facts, documents and official links
-              </h2>
+              <h2 className={styles.h2} id="evidence-title">Facts, documents and official links</h2>
               <p className={styles.sectionNote}>
                 Every recorded fact and document task points to the source index it was taken from. Missing sources are
                 flagged rather than hidden.
@@ -287,15 +188,12 @@ const totals = {
 
           <div className={styles.cards}>
             {rows.map((row) => {
-              const facts = Array.isArray(row.uni.facts) ? row.uni.facts : []
-              const docs = Array.isArray(row.uni.docs) ? row.uni.docs : []
+              const { facts, docs } = row
               return (
                 <article className={styles.card} key={row.uni.id} aria-labelledby={`uni-${row.uni.id}`}>
                   <div className={styles.cardHead}>
                     <span className={styles.badge}>{row.uni.id}</span>
-                    <h3 className={styles.cardTitle} id={`uni-${row.uni.id}`}>
-                      {row.uni.name}
-                    </h3>
+                    <h3 className={styles.cardTitle} id={`uni-${row.uni.id}`}>{row.uni.name}</h3>
                   </div>
 
                   <div>
@@ -341,21 +239,14 @@ const totals = {
                             <li className={styles.item} key={`${row.uni.id}-source-${index}`}>
                               <p className={styles.itemLabel}>
                                 {href ? (
-                                  <a
-                                    href={href}
-                                    className={styles.sourceLink}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                  >
+                                  <a href={href} className={styles.sourceLink} target="_blank" rel="noopener noreferrer">
                                     {source.title} <span aria-hidden="true">↗</span>
                                   </a>
                                 ) : (
                                   <span className={styles.unlinked}>{source.title} — link unavailable</span>
                                 )}
                               </p>
-                              <p className={styles.sourceMeta}>
-                                Checked {isIsoDate(source.checked) ? source.checked : '— not recorded'}
-                              </p>
+                              <p className={styles.sourceMeta}>Checked {isIsoDate(source.checked) ? source.checked : '— not recorded'}</p>
                               {source.evidence ? <p className={styles.itemText}>{source.evidence}</p> : null}
                             </li>
                           )
@@ -369,11 +260,7 @@ const totals = {
                   <div className={styles.gaps} aria-label={`Recorded gaps for ${row.uni.name}`}>
                     <p className={styles.gapsTitle}>Gaps to verify</p>
                     {row.gaps.length > 0 ? (
-                      <ul className={styles.gapList}>
-                        {row.gaps.map((gap) => (
-                          <li key={gap}>{gap}</li>
-                        ))}
-                      </ul>
+                      <ul className={styles.gapList}>{row.gaps.map((gap) => ( <li key={gap}>{gap}</li> ))}</ul>
                     ) : (
                       <p className={styles.gapsNone}>No recorded gaps — all listed fields link to an official source.</p>
                     )}
@@ -388,9 +275,7 @@ const totals = {
           <div className={styles.sectionHead}>
             <div>
               <p className={styles.kicker}>03 — Changelog</p>
-              <h2 className={styles.h2} id="changelog-title">
-                Verification history
-              </h2>
+              <h2 className={styles.h2} id="changelog-title">Verification history</h2>
               <p className={styles.sectionNote}>
                 Built from the checked dates recorded against each source across its verification history. Nothing here
                 is invented: if a check date was not recorded, it is shown as undated. Always re-check the linked
@@ -406,10 +291,7 @@ const totals = {
                 return (
                   <li className={styles.logItem} key={`${entry.uniId}-log-${index}`}>
                     <div className={styles.logTop}>
-                      <time
-                        className={styles.logDate}
-                        dateTime={entry.validDate ? entry.checked : undefined}
-                      >
+                      <time className={styles.logDate} dateTime={entry.validDate ? entry.checked : undefined}>
                         {entry.validDate ? entry.checked : 'Undated'}
                       </time>
                       <span className={styles.logUni}>{entry.uniId}</span>
@@ -439,9 +321,7 @@ const totals = {
           <div className={styles.sectionHead}>
             <div>
               <p className={styles.kicker}>04 — Corrections</p>
-              <h2 className={styles.h2} id="corrections-title">
-                Report a correction
-              </h2>
+              <h2 className={styles.h2} id="corrections-title">Report a correction</h2>
             </div>
           </div>
 
@@ -454,9 +334,7 @@ const totals = {
               </p>
               <ol className={styles.steps}>
                 <li>
-                  <span>
-                    Name the university and the exact field or statement that is wrong, out of date or missing.
-                  </span>
+                  <span>Name the university and the exact field or statement that is wrong, out of date or missing.</span>
                 </li>
                 <li>
                   <span>
