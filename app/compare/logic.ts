@@ -1,9 +1,16 @@
-import { DAY_MS as DAY, MONTH_NAMES, parseIsoDate as parseIso } from '../../lib/dates'
-export { formatDisplayDate as formatDay, parseIsoDate as parseIso } from '../../lib/dates'
 import type { Uni } from '../../lib/types'
 
 export type TopicId =
-  'window' | 'early' | 'documents' | 'choices' | 'selection' | 'ns' | 'matriculation' | 'scholarships' | 'aid' | 'other'
+  | 'window'
+  | 'early'
+  | 'documents'
+  | 'choices'
+  | 'selection'
+  | 'ns'
+  | 'matriculation'
+  | 'scholarships'
+  | 'aid'
+  | 'other'
 
 export type TopicDef = { id: TopicId; title: string }
 
@@ -69,9 +76,25 @@ export function groupTopics(left: Uni, right: Uni): TopicGroup[] {
   })).filter((group) => group.id !== 'other' || group.left.length > 0 || group.right.length > 0)
 }
 
+const DAY = 86_400_000
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+export function parseIso(iso?: string): number | null {
+  if (!iso) return null
+  const time = Date.parse(`${iso}T00:00:00Z`)
+  return Number.isNaN(time) ? null : time
+}
+
+export function formatDay(iso?: string): string {
+  const time = parseIso(iso)
+  if (time === null) return 'Not published'
+  const date = new Date(time)
+  return `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}`
+}
+
 function formatMonth(time: number): string {
   const date = new Date(time)
-  return `${MONTH_NAMES[date.getUTCMonth()].slice(0, 3)} '${String(date.getUTCFullYear()).slice(-2)}`
+  return `${MONTHS[date.getUTCMonth()]} '${String(date.getUTCFullYear()).slice(-2)}`
 }
 
 export type AxisTick = { value: number; left: number; label: string }
@@ -99,9 +122,17 @@ export function buildWindowAxis(universities: Uni[]): WindowAxis | null {
   for (
     let cursor = start, month = 0;
     cursor <= end && month < 120;
-    cursor = Date.UTC( new Date(cursor).getUTCFullYear(), new Date(cursor).getUTCMonth() + 1, 1), month += 1
+    cursor = Date.UTC(
+      new Date(cursor).getUTCFullYear(),
+      new Date(cursor).getUTCMonth() + 1,
+      1,
+    ), month += 1
   ) {
-    ticks.push({ value: cursor, left: ((cursor - start) / span) * 100, label: formatMonth(cursor) })
+    ticks.push({
+      value: cursor,
+      left: ((cursor - start) / span) * 100,
+      label: formatMonth(cursor),
+    })
   }
 
   return { start, end, ticks }

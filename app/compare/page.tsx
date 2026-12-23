@@ -5,7 +5,13 @@ import Opportunities from '../Opportunities'
 import QualificationPicker from '../QualificationPicker'
 import {schoolsFor,type Route} from '../../lib/qualifications'
 import type { Uni } from '../../lib/types'
-import { buildWindowAxis, feeFacts, formatDay, groupTopics, windowGeometry } from './logic'
+import {
+  buildWindowAxis,
+  feeFacts,
+  formatDay,
+  groupTopics,
+  windowGeometry,
+} from './logic'
 import styles from './compare.module.css'
 
 function FactList({ uni, facts }: { uni: Uni; facts: Uni['facts'] }) {
@@ -22,7 +28,12 @@ function FactList({ uni, facts }: { uni: Uni; facts: Uni['facts'] }) {
             <span className={styles.factLabel}>{fact.label}</span>
             <p className={styles.factText}>{fact.text}</p>
             {source ? (
-              <a className={styles.sourceLink} href={source.url} target="_blank" rel="noopener noreferrer">
+              <a
+                className={styles.sourceLink}
+                href={source.url}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
                 {source.title}
                 <span aria-hidden="true"> ↗</span>
               </a>
@@ -34,7 +45,11 @@ function FactList({ uni, facts }: { uni: Uni; facts: Uni['facts'] }) {
   )
 }
 
-function Column({ uni, facts, showName = true }: {
+function Column({
+  uni,
+  facts,
+  showName = true,
+}: {
   uni: Uni
   facts: Uni['facts']
   showName?: boolean
@@ -53,8 +68,13 @@ function Column({ uni, facts, showName = true }: {
 function SwapIcon() {
   return (
     <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-      <path d="M4 7h11m0 0-3-3m3 3-3 3M16 13H5m0 0 3-3m-3 3 3 3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"
-        strokeLinejoin="round" />
+      <path
+        d="M4 7h11m0 0-3-3m3 3-3 3M16 13H5m0 0 3-3m-3 3 3 3"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
   )
 }
@@ -72,22 +92,10 @@ export default function ComparePage() {
   const axis = useMemo(() => buildWindowAxis(universities), [universities])
   const canCompare = Boolean(left && right && left.id !== right.id)
 
-  const topics = useMemo(() => (left && right && left.id !== right.id ? groupTopics(left, right) : []), [left, right])
-
-  function picker(side: 'left' | 'right', selected: number, other: number, choose: (index: number) => void) {
-    return (
-      <label className={styles.field} htmlFor={`${baseId}-${side}`}>
-        <span className={styles.fieldLabel}>University {side === 'left' ? 'A' : 'B'}</span>
-        <span className={styles.selectWrap}>
-          <select id={`${baseId}-${side}`} className={styles.select} value={selected} onChange={(event) => choose(Number(event.target.value))}>
-            {universities.map((uni, index) => (
-              <option key={uni.id} value={index} disabled={index === other}>{uni.id} · {uni.name}</option>
-            ))}
-          </select>
-        </span>
-      </label>
-    )
-  }
+  const topics = useMemo(
+    () => (left && right && left.id !== right.id ? groupTopics(left, right) : []),
+    [left, right],
+  )
 
   const swap = () => {
     setLeftIndex(rightIndex)
@@ -99,29 +107,74 @@ export default function ComparePage() {
       <header className={styles.hero}>
         <p className={styles.eyebrow}>University comparison · AY2027/28</p>
         <h1 className={styles.title}>Compare two universities.</h1>
-        <p className={styles.lead}>Check when applications overlap and compare fees, NS arrangements and entry requirements.</p>
+        <p className={styles.lead}>
+          Check when applications overlap and compare fees, NS arrangements and entry requirements.
+        </p>
 
         <QualificationPicker value={qualification} onChange={setQualification}/>
         <div className={styles.selectorBar}>
-          {picker('left', leftIndex, rightIndex, setLeftIndex)}
-          <button type="button" className={styles.swap} onClick={swap} disabled={universities.length < 2} aria-label="Swap universities"
-            title="Swap universities">
+          <label className={styles.field} htmlFor={`${baseId}-left`}>
+            <span className={styles.fieldLabel}>University A</span>
+            <span className={styles.selectWrap}>
+              <select
+                id={`${baseId}-left`}
+                className={styles.select}
+                value={leftIndex}
+                onChange={(event) => setLeftIndex(Number(event.target.value))}
+              >
+                {universities.map((uni, index) => (
+                  <option key={uni.id} value={index} disabled={index === rightIndex}>
+                    {uni.id} · {uni.name}
+                  </option>
+                ))}
+              </select>
+            </span>
+          </label>
+
+          <button
+            type="button"
+            className={styles.swap}
+            onClick={swap}
+            disabled={universities.length < 2}
+            aria-label="Swap universities"
+            title="Swap universities"
+          >
             <SwapIcon />
           </button>
 
-          {picker('right', rightIndex, leftIndex, setRightIndex)}
+          <label className={styles.field} htmlFor={`${baseId}-right`}>
+            <span className={styles.fieldLabel}>University B</span>
+            <span className={styles.selectWrap}>
+              <select
+                id={`${baseId}-right`}
+                className={styles.select}
+                value={rightIndex}
+                onChange={(event) => setRightIndex(Number(event.target.value))}
+              >
+                {universities.map((uni, index) => (
+                  <option key={uni.id} value={index} disabled={index === leftIndex}>
+                    {uni.id} · {uni.name}
+                  </option>
+                ))}
+              </select>
+            </span>
+          </label>
         </div>
       </header>
 
       {!canCompare || !left || !right ? (
-        <p className={styles.notice}>Choose two different universities to compare their windows, fees and published topics.</p>
+        <p className={styles.notice}>
+          Choose two different universities to compare their windows, fees and published topics.
+        </p>
       ) : (
         <>
           <section className={styles.section} aria-labelledby={`${baseId}-windows`}>
             <div className={styles.sectionHead}>
               <div>
                 <p className={styles.kicker}>01 · Timing</p>
-                <h2 id={`${baseId}-windows`} className={styles.sectionTitle}>Application windows</h2>
+                <h2 id={`${baseId}-windows`} className={styles.sectionTitle}>
+                  Application windows
+                </h2>
               </div>
               <p className={styles.sectionNote}>
                 Apply separately to each university. Check individual deadlines for fees and supporting documents.
@@ -137,7 +190,9 @@ export default function ComparePage() {
                       { uni: right, barClass: styles.barB },
                     ].map(({ uni, barClass }) => {
                       const geometry = windowGeometry(uni.open, uni.close, axis)
-                      const hasRange = Boolean((geometry && uni.open && uni.close) || uni.open || uni.close)
+                      const hasRange = Boolean(
+                        (geometry && uni.open && uni.close) || uni.open || uni.close,
+                      )
                       return (
                         <div key={uni.id} className={styles.windowRow}>
                           <div className={styles.windowMeta}>
@@ -155,11 +210,22 @@ export default function ComparePage() {
                           </div>
                           <div className={styles.trackArea}>
                             {axis.ticks.map((tick) => (
-                              <span key={tick.value} className={styles.gridLine} style={{ left: `${tick.left}%` }} aria-hidden="true" />
+                              <span
+                                key={tick.value}
+                                className={styles.gridLine}
+                                style={{ left: `${tick.left}%` }}
+                                aria-hidden="true"
+                              />
                             ))}
                             {geometry ? (
-                              <span className={`${styles.bar} ${barClass}`} style={{ left: `${geometry.left}%`, width: `${geometry.width}%` }}
-                                title={`${uni.id}: ${formatDay(uni.open)} to ${formatDay(uni.close)}`} />
+                              <span
+                                className={`${styles.bar} ${barClass}`}
+                                style={{
+                                  left: `${geometry.left}%`,
+                                  width: `${geometry.width}%`,
+                                }}
+                                title={`${uni.id}: ${formatDay(uni.open)} to ${formatDay(uni.close)}`}
+                              />
                             ) : null}
                           </div>
                         </div>
@@ -171,7 +237,11 @@ export default function ComparePage() {
                       <span
                         key={tick.value}
                         className={`${styles.tick} ${
-                          index === 0 ? styles.tickStart : index === axis.ticks.length - 1 ? styles.tickEnd : styles.tickMid
+                          index === 0
+                            ? styles.tickStart
+                            : index === axis.ticks.length - 1
+                              ? styles.tickEnd
+                              : styles.tickMid
                         }`}
                         style={{ left: `${tick.left}%` }}
                       >
@@ -190,7 +260,9 @@ export default function ComparePage() {
             <div className={styles.sectionHead}>
               <div>
                 <p className={styles.kicker}>02 · Cost</p>
-                <h2 id={`${baseId}-fees`} className={styles.sectionTitle}>Fees at a glance</h2>
+                <h2 id={`${baseId}-fees`} className={styles.sectionTitle}>
+                  Fees at a glance
+                </h2>
               </div>
               <p className={styles.sectionNote}>
                 Application fees and published tuition-fee information, quoted from the official
@@ -199,7 +271,10 @@ export default function ComparePage() {
             </div>
 
             <div className={styles.panel}>
-              <div className={styles.pairGrid}><Column uni={left} facts={feeFacts(left)} /><Column uni={right} facts={feeFacts(right)} /></div>
+              <div className={styles.pairGrid}>
+                <Column uni={left} facts={feeFacts(left)} />
+                <Column uni={right} facts={feeFacts(right)} />
+              </div>
             </div>
           </section>
 
@@ -207,7 +282,9 @@ export default function ComparePage() {
             <div className={styles.sectionHead}>
               <div>
                 <p className={styles.kicker}>03 · Full comparison</p>
-                <h2 id={`${baseId}-topics`} className={styles.sectionTitle}>Admissions by topic</h2>
+                <h2 id={`${baseId}-topics`} className={styles.sectionTitle}>
+                  Admissions by topic
+                </h2>
               </div>
               <p className={styles.sectionNote}>
                 All remaining published facts, grouped by topic. Where a university has not
@@ -236,7 +313,9 @@ export default function ComparePage() {
             <div className={styles.sectionHead}>
               <div>
                 <p className={styles.kicker}>04 · Evidence</p>
-                <h2 id={`${baseId}-sources`} className={styles.sectionTitle}>Official sources</h2>
+                <h2 id={`${baseId}-sources`} className={styles.sectionTitle}>
+                  Official sources
+                </h2>
               </div>
               <p className={styles.sectionNote}>
                 Every link opens the university&apos;s own page. Check the official source before
@@ -255,7 +334,10 @@ export default function ComparePage() {
                     <ul className={styles.sourceList}>
                       {uni.sources.map((source, index) => (
                         <li key={`${source.url}-${index}`} className={styles.sourceItem}>
-                          <a href={source.url} target="_blank" rel="noopener noreferrer">{source.title}<span aria-hidden="true"> ↗</span></a>
+                          <a href={source.url} target="_blank" rel="noopener noreferrer">
+                            {source.title}
+                            <span aria-hidden="true"> ↗</span>
+                          </a>
                           <span className={styles.checked}>Checked {formatDay(source.checked)}</span>
                         </li>
                       ))}

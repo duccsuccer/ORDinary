@@ -1,8 +1,6 @@
 // Pure calendar export and share-link helpers (MASTER_PROMPT §20).
 // No DOM, storage or network access: safe on server and client.
 
-import { addDays, isValidIsoDate as isDate } from './dates'
-
 export type CalendarEvent = {
   id: string
   title: string
@@ -11,10 +9,34 @@ export type CalendarEvent = {
   url?: string
 }
 
+const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/
 const DEFAULT_TZ = 'Asia/Singapore'
 const SHARE_VERSION = 1
 const SHARE_MAX_TOKEN = 2048
 const SHARE_MAX_IDS = 64
+const BASE64URL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
+
+function isDate(value: unknown): value is string {
+  if (typeof value !== 'string') return false
+  const m = DATE_RE.exec(value)
+  if (!m) return false
+  const y = Number(m[1])
+  const mo = Number(m[2])
+  const d = Number(m[3])
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return false
+  const dt = new Date(Date.UTC(y, mo - 1, d))
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d
+}
+
+function addDays(date: string, days: number): string {
+  const m = DATE_RE.exec(date)
+  if (!m) return date
+  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + days))
+  const y = String(dt.getUTCFullYear()).padStart(4, '0')
+  const mo = String(dt.getUTCMonth() + 1).padStart(2, '0')
+  const d = String(dt.getUTCDate()).padStart(2, '0')
+  return `${y}-${mo}-${d}`
+}
 
 function icsDate(date: string): string {
   return date.replace(/-/g, '')
@@ -28,7 +50,7 @@ function escapeText(value: string): string {
     .replace(/,/g, '\\,')
 }
 
-export function safeHttpUrl(value: unknown): string | null {
+function safeHttpUrl(value: unknown): string | null {
   if (typeof value !== 'string' || value.trim() === '') return null
   try {
     const url = new URL(value)
@@ -126,21 +148,36 @@ export function calendar(events: CalendarEvent[], reminder = false): string {
 }
 
 function encodeBase64Url(bytes: Uint8Array): string {
-  let binary = ''
-  for (const byte of bytes) binary += String.fromCharCode(byte)
-  return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
+  let out = ''
+  for (let i = 0; i < bytes.length; i += 3) {
+    const a = bytes[i]
+    const b = bytes[i + 1]
+    const c = bytes[i + 2]
+    out += BASE64URL[a >> 2]
+    out += BASE64URL[((a & 3) << 4) | ((b ?? 0) >> 4)]
+    if (b !== undefined) out += BASE64URL[((b & 15) << 2) | ((c ?? 0) >> 6)]
+    if (c !== undefined) out += BASE64URL[c & 63]
+  }
+  return out
 }
 
 function decodeBase64Url(token: string): Uint8Array | null {
   if (!/^[A-Za-z0-9_-]+$/.test(token)) return null
-  try {
-    const binary = atob(token.replaceAll('-', '+').replaceAll('_', '/'))
-    const bytes = Uint8Array.from(binary, c => c.charCodeAt(0))
-    // Reject non-canonical trailing bits that atob silently discards.
-    return encodeBase64Url(bytes) === token ? bytes : null
-  } catch {
-    return null
+  if (token.length % 4 === 1) return null
+  const bytes: number[] = []
+  let buffer = 0
+  let bits = 0
+  for (const char of token) {
+    buffer = (buffer << 6) | BASE64URL.indexOf(char)
+    bits += 6
+    if (bits >= 8) {
+      bits -= 8
+      bytes.push((buffer >> bits) & 0xff)
+      buffer &= (1 << bits) - 1
+    }
   }
+  if (bits > 0 && buffer !== 0) return null
+  return Uint8Array.from(bytes)
 }
 
 /**
@@ -189,5 +226,12 @@ export function readShare(hash: string, allowed: string[]): string[] | null {
   if (!payload.ids.every((id): id is string => typeof id === 'string')) return null
 
   const allow = new Set((Array.isArray(allowed) ? allowed : []).filter((id): id is string => typeof id === 'string'))
-  return [...new Set(payload.ids.filter(id => allow.has(id)))]
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const id of payload.ids) {
+    if (!allow.has(id) || seen.has(id)) continue
+    seen.add(id)
+    out.push(id)
+  }
+  return out
 }

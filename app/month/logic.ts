@@ -1,32 +1,99 @@
 // Pure month-calendar helpers: no DOM, storage or network access.
 import type { CalendarEvent } from '../../lib/export'
 
-import { addDays, isValidIsoDate as isValidIso, MONTH_NAMES, formatDisplayDate as formatDayLabel } from '../../lib/dates'
-import { safeHttpUrl } from '../../lib/export'
-export { addDays, isValidIso, MONTH_NAMES, formatDayLabel, safeHttpUrl }
-export { diffDays } from '../../lib/dates'
-
 export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const
+export const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+] as const
 
-export type NormalizedEvent = { id: string; title: string; start: string; end: string; url?: string }
+const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/
+
+export type NormalizedEvent = {
+  id: string
+  title: string
+  start: string
+  end: string
+  url?: string
+}
 
 export type EventKind = 'window' | 'report' | 'ord' | 'other'
 
-export const KIND_LABELS: Record<EventKind, string> = { window: 'Application windows', report: 'Reporting dates', ord: 'ORD', other: 'Other' }
+export const KIND_LABELS: Record<EventKind, string> = {
+  window: 'Application windows',
+  report: 'Reporting dates',
+  ord: 'ORD',
+  other: 'Other',
+}
 
-export type Segment = { event: NormalizedEvent; lane: number; starts: boolean; ends: boolean }
+export type Segment = {
+  event: NormalizedEvent
+  lane: number
+  starts: boolean
+  ends: boolean
+}
 
-export type DayMarkers = { date: string; events: NormalizedEvent[]; segments: Segment[]; dots: NormalizedEvent[] }
+export type DayMarkers = {
+  date: string
+  events: NormalizedEvent[]
+  segments: Segment[]
+  dots: NormalizedEvent[]
+}
 
-export type WeekMarkers = { dates: string[]; lanes: number; cells: DayMarkers[] }
+export type WeekMarkers = {
+  dates: string[]
+  lanes: number
+  cells: DayMarkers[]
+}
 
 function pad(value: number): string {
   return String(value).padStart(2, '0')
 }
 
+function utc(date: string): Date {
+  const [year, month, day] = date.split('-').map(Number)
+  return new Date(Date.UTC(year, month - 1, day))
+}
+
+function toIso(date: Date): string {
+  return `${String(date.getUTCFullYear()).padStart(4, '0')}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`
+}
+
+export function isValidIso(value: unknown): value is string {
+  if (typeof value !== 'string') return false
+  const match = DATE_RE.exec(value)
+  if (!match) return false
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false
+  const date = new Date(Date.UTC(year, month - 1, day))
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+}
+
+export function addDays(date: string, days: number): string {
+  const next = utc(date)
+  next.setUTCDate(next.getUTCDate() + days)
+  return toIso(next)
+}
+
+export function diffDays(from: string, to: string): number {
+  return Math.round((utc(to).getTime() - utc(from).getTime()) / 86400000)
+}
+
 /** Monday = 0 through Sunday = 6. */
 export function weekdayIndex(date: string): number {
-  return (new Date(date).getUTCDay() + 6) % 7
+  return (utc(date).getUTCDay() + 6) % 7
 }
 
 export function monthOf(date: string): { year: number; month: number } {
@@ -42,6 +109,11 @@ export function monthLabel(year: number, month: number): string {
   return `${MONTH_NAMES[month]} ${year}`
 }
 
+export function formatDayLabel(date: string): string {
+  const { year, month } = monthOf(date)
+  return `${Number(date.slice(8, 10))} ${MONTH_NAMES[month].slice(0, 3)} ${year}`
+}
+
 export function formatRange(start: string, end: string): string {
   return start === end ? formatDayLabel(start) : `${formatDayLabel(start)} to ${formatDayLabel(end)}`
 }
@@ -53,7 +125,19 @@ export function buildMonthGrid(year: number, month: number): string[][] {
   const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
   const weekCount = Math.ceil((offset + daysInMonth) / 7)
   const start = addDays(first, -offset)
-  return Array.from({ length: weekCount }, (_, week) => Array.from({ length: 7 }, (_, day) => addDays(start, week * 7 + day)))
+  return Array.from({ length: weekCount }, (_, week) =>
+    Array.from({ length: 7 }, (_, day) => addDays(start, week * 7 + day)),
+  )
+}
+
+export function safeHttpUrl(value: unknown): string | null {
+  if (typeof value !== 'string' || value.trim() === '') return null
+  try {
+    const url = new URL(value)
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null
+  } catch {
+    return null
+  }
 }
 
 export function normalizeEvents(events: CalendarEvent[]): NormalizedEvent[] {
@@ -101,7 +185,9 @@ export function filterEvents(
   group: string,
   kind: EventKind | 'all',
 ): NormalizedEvent[] {
-  return events.filter((event) => (group === 'all' || eventGroup(event) === group) && (kind === 'all' || eventKind(event) === kind))
+  return events.filter(
+    (event) => (group === 'all' || eventGroup(event) === group) && (kind === 'all' || eventKind(event) === kind),
+  )
 }
 
 /** Inclusive of both start and end dates. */
@@ -150,7 +236,12 @@ export function markWeek(weekDates: string[], events: NormalizedEvent[]): WeekMa
     const dots: NormalizedEvent[] = []
     for (const event of dayEvents) {
       if (event.end > event.start) {
-        segments.push({ event, lane: laneById.get(event.id) ?? 0, starts: event.start === date, ends: event.end === date })
+        segments.push({
+          event,
+          lane: laneById.get(event.id) ?? 0,
+          starts: event.start === date,
+          ends: event.end === date,
+        })
       } else {
         dots.push(event)
       }
@@ -163,7 +254,10 @@ export function markWeek(weekDates: string[], events: NormalizedEvent[]): WeekMa
 
 export function describeDay(events: NormalizedEvent[], date: string, today: string | null): string {
   const count = events.length
-  const summary = count === 0 ? 'no events' : `${count} event${count === 1 ? '' : 's'}: ${events.map((event) => event.title).join('; ')}`
+  const summary =
+    count === 0
+      ? 'no events'
+      : `${count} event${count === 1 ? '' : 's'}: ${events.map((event) => event.title).join('; ')}`
   return `${formatDayLabel(date)}${date === today ? ', today' : ''}, ${summary}`
 }
 
