@@ -1,13 +1,10 @@
-import type { Metadata } from 'next'
-import { universities } from '../../lib/data'
+'use client'
+import {useState,useMemo} from 'react'
+import QualificationPicker from '../QualificationPicker'
+import {schoolsFor,type Route} from '../../lib/qualifications'
 import type { Uni } from '../../lib/types'
 import styles from './sources.module.css'
 
-export const metadata: Metadata = {
-  title: 'Sources & evidence — ORDinary',
-  description:
-    'Public evidence matrix, official source links, recorded gaps and verification changelog for ORDinary admissions data.',
-}
 
 type UniSource = Uni['sources'][number]
 
@@ -105,27 +102,6 @@ function buildRow(uni: Uni): EvidenceRow {
   return { uni, sources, windowOk, windowText, reportOk, reportText, factsOk, docsOk, gaps }
 }
 
-const rows = (Array.isArray(universities) ? universities : []).map(buildRow)
-
-const logEntries: LogEntry[] = rows
-  .flatMap((row) =>
-    row.sources.map((source) => ({
-      checked: typeof source.checked === 'string' ? source.checked : '',
-      validDate: isIsoDate(source.checked),
-      uniId: row.uni.id,
-      source,
-    })),
-  )
-  .sort((a, b) => (b.validDate ? b.checked : '').localeCompare(a.validDate ? a.checked : ''))
-
-const totals = {
-  unis: rows.length,
-  sources: rows.reduce((sum, row) => sum + row.sources.length, 0),
-  facts: rows.reduce((sum, row) => sum + (Array.isArray(row.uni.facts) ? row.uni.facts.length : 0), 0),
-  docs: rows.reduce((sum, row) => sum + (Array.isArray(row.uni.docs) ? row.uni.docs.length : 0), 0),
-  gaps: rows.reduce((sum, row) => sum + row.gaps.length, 0),
-}
-
 function SourceRef({ uni, index }: { uni: Uni; index: number }) {
   const source = sourceAt(uni, index)
   if (!source) {
@@ -147,6 +123,30 @@ function SourceRef({ uni, index }: { uni: Uni; index: number }) {
 }
 
 export default function SourcesPage() {
+  const [qualification,setQualification]=useState<Route>('Polytechnic Diploma')
+  const universities=useMemo(()=>schoolsFor(qualification),[qualification])
+const rows = (Array.isArray(universities) ? universities : []).map(buildRow)
+
+const logEntries: LogEntry[] = rows
+  .flatMap((row) =>
+    row.sources.map((source) => ({
+      checked: typeof source.checked === 'string' ? source.checked : '',
+      validDate: isIsoDate(source.checked),
+      uniId: row.uni.id,
+      source,
+    })),
+  )
+  .sort((a, b) => (b.validDate ? b.checked : '').localeCompare(a.validDate ? a.checked : ''))
+
+const totals = {
+  unis: rows.length,
+  sources: rows.reduce((sum, row) => sum + row.sources.length, 0),
+  facts: rows.reduce((sum, row) => sum + (Array.isArray(row.uni.facts) ? row.uni.facts.length : 0), 0),
+  docs: rows.reduce((sum, row) => sum + (Array.isArray(row.uni.docs) ? row.uni.docs.length : 0), 0),
+  gaps: rows.reduce((sum, row) => sum + row.gaps.length, 0),
+}
+
+
   return (
     <main className={styles.page}>
       <div className={styles.inner}>
@@ -156,6 +156,7 @@ export default function SourcesPage() {
           <p className={styles.lede}>
             Check application dates, document requirements and NS policies against official university pages for AY2027/28.
           </p>
+          <QualificationPicker value={qualification} onChange={setQualification}/>
           <nav className={styles.jump} aria-label="On this page">
             <a href="#matrix">Coverage matrix</a>
             <a href="#evidence">Evidence by university</a>

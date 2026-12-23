@@ -75,4 +75,18 @@ a{color:inherit;text-underline-offset:4px}
 @media(min-width:381px) and (max-width:429px){.start input{font-size:13px}.start>div{padding:0 7px}}
 @media print{.mast,.foot{display:none}}
 main h1[tabindex="-1"]:focus{outline:none}
+.qual-picker{display:flex;flex-wrap:wrap;gap:6px;margin:20px 0}
+.qual-picker button{border:1px solid var(--line);border-radius:8px;padding:8px 14px;min-height:44px;background:var(--surface);color:var(--ink);font-size:14px;font-weight:550}
+.qual-picker button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+@media(max-width:480px){.qual-picker button{font-size:13px;flex:auto;padding-inline:9px}}
+.opportunities{margin:36px 0;min-width:0;overflow-wrap:anywhere}
+.opportunities h2{font-size:clamp(24px,3vw,32px);letter-spacing:-.04em;margin:0}
+.opportunities p,.opportunities small{color:var(--muted);line-height:1.55}
+.opportunities details{border-top:1px solid var(--line);padding:6px 0}
+.opportunities summary{padding:14px 0;font-weight:600}
+.opportunities details>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:20px;padding:16px;background:var(--wash);border-radius:12px}
+.opportunities article h3{margin:0}
+.opportunities a,.plan-links a{color:var(--accent);font-weight:550}
+.plan-links{display:flex;flex-wrap:wrap;gap:4px 20px;font-size:14px}
+.plan-links a{display:flex;align-items:center;min-height:44px}
 

@@ -22,6 +22,8 @@ import {
   X,
 } from 'lucide-react'
 import { z } from 'zod'
+import Returning from '../returning/Returning'
+import {schoolsFor} from '../../lib/qualifications'
 import { universities } from '../../lib/data'
 import { readShare, share } from '../../lib/export'
 import type { Uni } from '../../lib/types'
@@ -356,7 +358,12 @@ export default function Workspace() {
       const shareParam = params.get('share')
 
       if (ordParam !== null && shareParam === null) {
-        if (isIsoDate(ordParam)) {
+        if (isIsoDate(ordParam) && ordParam>='2000-01-01' && ordParam<='2100-12-31') {
+          if(nextPlan.onboarded && nextPlan.answers.ord!==ordParam){
+            previousPlan.current=nextPlan
+            setEditing(true)
+            nextPlan={...nextPlan,step:0}
+          }
           nextPlan = {
             ...nextPlan,
             answers: {
@@ -374,15 +381,7 @@ export default function Workspace() {
         } else {
           warnings.push("The ORD date in that link wasn't valid, so it wasn't applied.")
         }
-        if (shareParam === null) {
-          clearHash()
-        } else {
-          window.history.replaceState(
-            null,
-            '',
-            `${window.location.pathname}${window.location.search}#share=${shareParam}`,
-          )
-        }
+        clearHash()
       }
 
       if (shareParam !== null) {
@@ -421,8 +420,8 @@ export default function Workspace() {
 
   const answers = plan.answers
   const selectedSchools = useMemo<Uni[]>(
-    () => universities.filter((uni) => answers.schools.includes(uni.id)),
-    [answers.schools],
+    () => schoolsFor(answers.qualification).filter((uni) => answers.schools.includes(uni.id)),
+    [answers.schools,answers.qualification],
   )
   const selectedKey = selectedSchools.map((uni) => uni.id).join('|')
 
@@ -736,18 +735,6 @@ export default function Workspace() {
     setNotice('Plan reset. Check any storage warning above.')
   }
 
-  if (!hydrated) {
-    return (
-      <main className={styles.page}>
-        <div className={styles.wrap}>
-          <div className={styles.loadingCard} role="status" aria-live="polite">
-            Preparing your plan…
-          </div>
-        </div>
-      </main>
-    )
-  }
-
   const showOnboarding = !plan.onboarded || editing
   const countdownText =
     daysToOrd === null
@@ -873,7 +860,7 @@ export default function Workspace() {
               </h1>
               <p className={styles.lede}>
                 {plan.step === 0
-                  ? 'Two short steps. Everything is saved automatically on this device — no account needed.'
+                  ? 'Two short steps. New plans are saved automatically on this device — no account needed.'
                   : 'Choose the universities you are considering and what you want us to keep in view. You can edit this later.'}
               </p>
             </header>
@@ -930,14 +917,13 @@ export default function Workspace() {
                         >
                           {QUALIFICATIONS.map((qualification) => (
                             <option key={qualification} value={qualification}>
-                              {qualification}
+                              {qualification==='A-Level'?'Singapore A-Level':qualification}
                             </option>
                           ))}
                         </select>
                         {answers.qualification !== 'Polytechnic Diploma' && (
                           <p className={styles.help}>
-                            Official AY2027/28 dates cover local polytechnic diplomas.
-                            Other qualifications are noted on-device only.
+                           {answers.qualification==='A-Level'?'Singapore-Cambridge GCE A-Level. Some openings depend on results release.':answers.qualification==='IB'?'Check the exam session on each university’s IB page before applying.':'We can track your shortlist and NS milestones. Application dates for this qualification are unavailable.'}
                           </p>
                         )}
                       </div>
@@ -1265,7 +1251,7 @@ export default function Workspace() {
                         </div>
                       </fieldset>
 
-                      <div className={`${styles.field} ${styles.fieldFull}`}>
+                      {answers.qualification==='Polytechnic Diploma' && (<div className={`${styles.field} ${styles.fieldFull}`}>
                         <label className={styles.label} htmlFor="gpaBand">
                           GPA band <span className={styles.optional}>Optional</span>
                         </label>
@@ -1287,7 +1273,7 @@ export default function Workspace() {
                           Only a band, never an exact score. It stays on this device
                           and is never included in share links.
                         </p>
-                      </div>
+                      </div>)}
                     </div>
                   </>
                 )}
@@ -1435,10 +1421,10 @@ export default function Workspace() {
           <>
             <header className={styles.shellTop}>
               <div className={styles.shellTitle}>
-                <p className={styles.kicker}>AY2027/28 · {displayDate(today)} SGT</p>
+                <p className={styles.kicker}>AY2027/28 · {answers.qualification} · {displayDate(today)} SGT</p>
                 <h1 className={styles.title}>Your university plan</h1>
                 {answers.intakeYear!==2027 && <p role="status">Your target is {answers.intakeYear}. Only AY2027/28 application dates are available. Confirm whether an accepted offer can be held for your intake.</p>}
-                {answers.qualification!=='Polytechnic Diploma' && <p role="alert">These dates and tasks are for local polytechnic diplomas only. Check the official page for your qualification before acting.</p>}
+                {answers.qualification==='Other qualification' && <p role="alert">No application dates for this qualification. Confirm your route with admissions.</p>}
                 <div className={styles.metaRow}>
                   <span className={styles.metaChip}>
                     <CalendarDays size={15} aria-hidden="true" />
@@ -1515,8 +1501,20 @@ export default function Workspace() {
             </nav>
 
             <div className={styles.tabPanel}>
+              {tab==='overview' && <Returning schools={selectedSchools} ord={effectiveOrd} today={today}
+                accepted={selectedSchools.filter(u=>['Accepted','Reserved'].includes(plan.progress.unis[u.id]?.status)).map(u=>u.id)}
+                done={Object.entries(plan.progress.checklist).filter(([k,v])=>k.startsWith('return:')&&v.done).map(([k])=>k.slice(7))}
+                onChange={ids=>{
+                  const now=new Date().toISOString()
+                  setPlan(prev=>{
+                    const checklist={...prev.progress.checklist}
+                    for(const id of Object.keys(checklist))if(id.startsWith('return:')&&!ids.includes(id.slice(7)))delete checklist[id]
+                    for(const id of ids)checklist['return:'+id]??={done:true,doneAt:now}
+                    return {...prev,progress:{...prev.progress,checklist}}
+                  })
+                }}/>}
               {tab === 'overview' && (
-                <Overview
+                <Overview key={answers.qualification+selectedKey} fundingFirst={answers.scholarship} tracked={plan.progress.unis}
                   schools={selectedSchools}
                   ord={effectiveOrd}
                   status={effectiveStatus}
@@ -1526,6 +1524,7 @@ export default function Workspace() {
 
               {tab === 'progress' && (
                 <Progress
+                  key={answers.qualification+selectedKey}
                   schools={selectedSchools}
                   value={plan.progress}
                   onChange={(value) =>

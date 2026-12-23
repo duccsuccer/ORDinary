@@ -9,6 +9,8 @@
   --wash-c: var(--wash, #f0eee4);
   --danger-c: #8a2c1d;
   --warn-c: #7a4b12;
+  --danger-bg: #fbf1ed;
+  --danger-line: #dcb3a8;
   box-sizing: border-box;
   width: 100%;
   max-width: 1160px;
@@ -113,9 +115,9 @@
   align-items: flex-start;
   gap: 8px;
   padding: 12px 14px;
-  border: 1px solid #dcb3a8;
+  border: 1px solid var(--danger-line);
   border-radius: 8px;
-  background: #fbf1ed;
+  background: var(--danger-bg);
   color: var(--danger-c);
   font-size: 0.875rem;
   line-height: 1.45;
@@ -1532,5 +1534,5 @@
   }
 }
 .overview .primaryButton{color:white;background:#07583e;opacity:1}
-:global(html[data-theme=dark]) .overview{--danger-c:#ffbdb4;--warn-c:#ffdc99}
+:global(html[data-theme=dark]) .overview{--danger-c:#ffbdb4;--warn-c:#ffdc99;--danger-bg:#3a1c18;--danger-line:#7a3b31}
 

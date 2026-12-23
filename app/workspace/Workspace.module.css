@@ -63,15 +63,6 @@
   border: 0;
 }
 
-.loadingCard {
-  border: 1px solid var(--line-f);
-  border-radius: 16px;
-  background: var(--surface-f);
-  padding: 32px;
-  color: var(--muted-f);
-  font-size: 0.95rem;
-}
-
 .kicker {
   font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
   font-size: 0.72rem;

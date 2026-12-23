@@ -1,1 +1,1 @@
-No active worker assignments. Astra owns integration. Isolated worktrees A-G and K retained for reference.
+Single orchestrator owns all app, lib, docs, tests and config. No active workers; no Astra or Sol delegation.

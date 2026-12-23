@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { GeistSans } from 'geist/font/sans'
 import Header from './header'
 import './global.css'
-export const metadata = {title:'ORDinary • Singapore university planner',description:'Plan local polytechnic applications around National Service, from enlistment to enrolment.'}
+export const metadata = {title:'ORDinary • Singapore university planner',description:'Plan Singapore university applications around National Service, from enlistment to enrolment.'}
 export default function Layout({children}:{children:React.ReactNode}){
  return <html lang="en-SG" className={GeistSans.className} suppressHydrationWarning><body>
  <Header/>{children}

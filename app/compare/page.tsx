@@ -1,7 +1,9 @@
 'use client'
 
 import { useId, useMemo, useState } from 'react'
-import { universities } from '../../lib/data'
+import Opportunities from '../Opportunities'
+import QualificationPicker from '../QualificationPicker'
+import {schoolsFor,type Route} from '../../lib/qualifications'
 import type { Uni } from '../../lib/types'
 import {
   buildWindowAxis,
@@ -78,6 +80,8 @@ function SwapIcon() {
 }
 
 export default function ComparePage() {
+  const [qualification,setQualification]=useState<Route>('Polytechnic Diploma')
+  const universities=useMemo(()=>schoolsFor(qualification),[qualification])
   const baseId = useId()
   const lastIndex = Math.max(universities.length - 1, 0)
   const [leftIndex, setLeftIndex] = useState(0)
@@ -85,7 +89,7 @@ export default function ComparePage() {
 
   const left = universities[leftIndex]
   const right = universities[rightIndex]
-  const axis = useMemo(() => buildWindowAxis(universities), [])
+  const axis = useMemo(() => buildWindowAxis(universities), [universities])
   const canCompare = Boolean(left && right && left.id !== right.id)
 
   const topics = useMemo(
@@ -107,6 +111,7 @@ export default function ComparePage() {
           Check when applications overlap and compare fees, NS arrangements and entry requirements.
         </p>
 
+        <QualificationPicker value={qualification} onChange={setQualification}/>
         <div className={styles.selectorBar}>
           <label className={styles.field} htmlFor={`${baseId}-left`}>
             <span className={styles.fieldLabel}>University A</span>
@@ -197,7 +202,7 @@ export default function ComparePage() {
                             </span>
                             <span className={styles.windowRange}>
                               {hasRange
-                                ? `${formatDay(uni.open)} → ${formatDay(uni.close)}${
+                                ? `${uni.open?formatDay(uni.open):'Results release'} → ${formatDay(uni.close)}${
                                     geometry?.days ? ` · ${geometry.days} days` : ''
                                   }`
                                 : 'Window not published'}
@@ -303,6 +308,7 @@ export default function ComparePage() {
             </div>
           </section>
 
+          <Opportunities schools={[left,right]}/>
           <section className={styles.section} aria-labelledby={`${baseId}-sources`}>
             <div className={styles.sectionHead}>
               <div>

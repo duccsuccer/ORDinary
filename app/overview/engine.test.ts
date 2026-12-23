@@ -237,7 +237,8 @@ describe('recommendation states (section 12)', () => {
 
     const closed = recommendForSchool(ntu(), input({ ord: '2027-08-01', today: '2027-03-01' }))
     expect(closed.state).toBe('WAIT_FOR_NEXT_CYCLE')
-    expect(closed.reasoning).toContain('reporting date is not published')
+    expect(closed.report).toBeNull()
+    expect(closed.reasoning).toContain('reporting date needs confirmation')
   })
 
   it('never assumes ORD while Awaiting enlistment', () => {

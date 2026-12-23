@@ -35,9 +35,13 @@ import {
   type TimelineMarker,
   type Warning,
 } from './engine'
+import Opportunities from '../Opportunities'
+import Month from '../month/Month'
 import css from './Overview.module.css'
 
 export type OverviewProps = {
+  tracked: Record<string,{status:string}>
+  fundingFirst?:boolean
   schools: Uni[]
   ord: string
   status: string
@@ -55,7 +59,7 @@ const WINDOW_LABELS: Record<Recommendation['window'], string> = {
   open: 'Open',
   upcoming: 'Upcoming',
   closed: 'Closed',
-  unknown: 'Dates unpublished',
+  unknown: 'Confirm dates',
 }
 
 const TIMELINE_STATE_LABELS: Record<TimelineBar['state'], string> = {
@@ -177,7 +181,7 @@ function SimGap({ item }: { item: SimulationItem }) {
   )
 }
 
-export default function Overview({ schools, ord, status, today }: OverviewProps) {
+export default function Overview({ schools, ord, status, today, fundingFirst, tracked }: OverviewProps) {
   const schoolList = useMemo(
     () => (Array.isArray(schools) ? schools : []).filter((school): school is Uni => Boolean(school)),
     [schools],
@@ -258,7 +262,10 @@ export default function Overview({ schools, ord, status, today }: OverviewProps)
     }
   }
 
-  const top = model.top
+  const outstanding=schoolList.filter(s=>['Interested','Preparing','Application started'].includes(tracked[s.id]?.status??'Interested'))
+  const active=outstanding.length===schoolList.length?model:buildOverview(outstanding,input)
+  const top=active.top
+  const payments=schoolList.filter(s=>tracked[s.id]?.status==='Payment pending')
 
   return (
     <div className={css.overview}>
@@ -291,7 +298,11 @@ export default function Overview({ schools, ord, status, today }: OverviewProps)
 
         <div className={css.actionCard}>
           <span className={css.micro}>Most important next action</span>
-          {top ? (
+          {payments.length ? <>
+            <h2>Check outstanding fees</h2>
+            <p>{payments.map(s=>s.id).join(', ')} · You marked payment as pending. Check the fee deadline and payment receipt in each portal.</p>
+            <a href="#universities">Review official requirements</a>
+          </> : top ? (
             <>
               <p className={css.actionSchool}>{top.schoolId}</p>
               <h2>{top.label}</h2>
@@ -308,20 +319,19 @@ export default function Overview({ schools, ord, status, today }: OverviewProps)
             </>
           ) : (
             <p className={css.emptyInline}>
-              No universities are in this plan yet. Add a destination to see a recommendation, deadline and
-              evidence links.
+              All selected applications have a recorded status. Review your progress and check your email for decisions and acceptance deadlines.
             </p>
           )}
-          <div className={css.nextDeadline} data-empty={model.nextDeadline ? 'false' : 'true'}>
+          <div className={css.nextDeadline} data-empty={active.nextDeadline ? 'false' : 'true'}>
             <Clock aria-hidden="true" size={16} />
-            {model.nextDeadline ? (
+            {active.nextDeadline ? (
               <span>
-                Next deadline: <strong>{model.nextDeadline.schoolId}</strong> closes{' '}
-                {formatDisplayDate(model.nextDeadline.date)} —{' '}
-                {model.nextDeadline.days === 0
+                Next deadline: <strong>{active.nextDeadline.schoolId}</strong> closes{' '}
+                {formatDisplayDate(active.nextDeadline.date)} —{' '}
+                {active.nextDeadline.days === 0
                   ? 'today'
-                  : model.nextDeadline.days !== null
-                    ? `in ${daysText(model.nextDeadline.days)}`
+                  : active.nextDeadline.days !== null
+                    ? `in ${daysText(active.nextDeadline.days)}`
                     : 'date unavailable'}
                 .
               </span>
@@ -332,21 +342,24 @@ export default function Overview({ schools, ord, status, today }: OverviewProps)
         </div>
       </section>
 
+      <nav className="plan-links" aria-label="Plan shortcuts">
+        <a href="#timeline">Timeline</a><a href="#monthly">Calendar</a><a href="#universities">Actions</a><a href="#opportunities">Funding</a><a href="#simulator">What if?</a><a href="#calendar">Export</a>
+      </nav>
       <section id="overview-warnings" className={css.section} aria-labelledby="warnings-heading">
         <div className={css.sectionHead}>
 
           <h2 id="warnings-heading">
-            Warnings <span className={css.headCount}>{model.warnings.length}</span>
+            Warnings <span className={css.headCount}>{active.warnings.length}</span>
           </h2>
           <p>Uncertainty and deadline risks are stated in text, with the action to take.</p>
         </div>
-        {model.warnings.length === 0 ? (
+        {active.warnings.length === 0 ? (
           <p className={css.calmState}>
             <CheckCircle2 aria-hidden="true" size={18} /> No active warnings for the dates recorded in this plan.
           </p>
         ) : (
           <ul className={css.warningList}>
-            {model.warnings.map((warning) => (
+            {active.warnings.map((warning) => (
               <WarningItem key={warning.id} warning={warning} />
             ))}
           </ul>
@@ -534,6 +547,7 @@ export default function Overview({ schools, ord, status, today }: OverviewProps)
         )}
       </section>
 
+      <section id="monthly" className={css.section}><h2>Monthly calendar</h2><Month events={model.events} today={today}/></section>
       <section id="universities" className={css.section} aria-labelledby="universities-heading">
         <div className={css.sectionHead}>
           <span className={css.micro}>University by university</span>
@@ -550,7 +564,7 @@ export default function Overview({ schools, ord, status, today }: OverviewProps)
           <div className={css.cardGrid}>
             {model.recommendations.map((rec, index) => {
               const school = schoolList[index]
-              const schoolWarnings = model.warnings.filter((warning) => warning.schoolId === rec.schoolId)
+              const schoolWarnings = active.warnings.filter((warning) => warning.schoolId === rec.schoolId)
               const evidence = school ? getEvidence(school) : []
               const allFacts = school ? getAllFacts(school) : []
               const nsFacts = school ? getNsFacts(school) : []
@@ -576,7 +590,7 @@ export default function Overview({ schools, ord, status, today }: OverviewProps)
                   </header>
 
                   <div className={css.recBlock}>
-                    <h4>{rec.label}</h4>
+                    <h4>{tracked[rec.schoolId]?.status ?? rec.label}</h4>
                     <p>{rec.reasoning}</p>
                   </div>
 
@@ -591,7 +605,7 @@ export default function Overview({ schools, ord, status, today }: OverviewProps)
                     </div>
                     <div>
                       <dt>Published reporting date</dt>
-                      <dd>{rec.report ? formatDisplayDate(rec.report) : 'Not published'}</dd>
+                      <dd>{rec.report ? formatDisplayDate(rec.report) : 'Not verified'}</dd>
                     </div>
                     <div>
                       <dt>ORD to reporting</dt>
@@ -681,6 +695,7 @@ export default function Overview({ schools, ord, status, today }: OverviewProps)
         )}
       </section>
 
+      <Opportunities schools={schoolList} fundingFirst={fundingFirst}/>
       <section id="simulator" className={css.section} aria-labelledby="simulator-heading">
         <div className={css.sectionHead}>
           <span className={css.micro}>What-if · isolated scenario</span>

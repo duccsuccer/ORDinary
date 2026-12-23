@@ -347,6 +347,7 @@ export function windowState(school: Uni, today: string): WindowState {
   const open = parseIsoDate(school?.open)
   const close = parseIsoDate(school?.close)
   const now = parseIsoDate(today)
+  if (close!==null && open===null && now!==null && now>close)return 'closed'
   if (open === null || close === null || now === null || open > close) return 'unknown'
   if (now < open) return 'upcoming'
   if (now > close) return 'closed'
@@ -419,6 +420,14 @@ export function recommendForSchool(school: Uni, input: OverviewInput): Recommend
     )
   }
 
+  if (!school.open && close && school.resultsRelease) {
+    const expired=window==='closed'
+    const state=expired?'WAIT_FOR_NEXT_CYCLE':'CONFIRM_WITH_UNIVERSITY'
+    return {...base,state,label:STATE_LABELS[state],
+      reasoning:expired?`The application deadline was ${formatDisplayDate(close)}.`:
+        `Opening depends on Singapore A-Level results release. The published deadline is ${formatDisplayDate(close)}.`,
+      nextAction:expired?'Check the next cycle with admissions.':`Check the ${school.id} application portal on results day and confirm the closing time.`}
+  }
   if (!openValid || !closeValid || window === 'unknown') {
     return makeInsufficient(
       school,
@@ -516,7 +525,7 @@ export function recommendForSchool(school: Uni, input: OverviewInput): Recommend
         ...base,
         state: 'WAIT_FOR_NEXT_CYCLE',
         label: STATE_LABELS.WAIT_FOR_NEXT_CYCLE,
-        reasoning: `${name}'s application window closed on ${closeText}, and its reporting date is not published. Next-cycle dates are also unpublished; no intake is promised.`,
+        reasoning: `${name}'s application window closed on ${closeText}, and its reporting date needs confirmation. Next-cycle dates are also unpublished; no intake is promised.`,
         nextAction: `Check ${name}'s official reporting and next application dates before planning around your ${ordText} ORD.`,
       }
     }
@@ -702,14 +711,14 @@ export function buildWarnings(schools: Uni[], input: OverviewInput): Warning[] {
     const openValid = isValidIsoDate(school.open)
     const closeValid = isValidIsoDate(school.close)
     const window = windowState(school, input.today)
-    const windowUrl = firstSafeSourceUrl(school)
+    const windowUrl = getSourceUrl(school,school.windowSource) ?? firstSafeSourceUrl(school)
     const report = isValidIsoDate(school.report) ? school.report : null
     const reportUrl = getSourceUrl(school, school.reportSource) ?? windowUrl
     const open = openValid ? school.open! : null
     const close = closeValid ? school.close! : null
     const ord = ordValid ? input.ord : null
 
-    if (!openValid || !closeValid || window === 'unknown') {
+    if ((!openValid && !school.resultsRelease) || !closeValid || (open && close && open>close)) {
       if (todayValid) {
         pushWarning(warnings, {
           id: `${id}:dates`,
@@ -726,7 +735,7 @@ export function buildWarnings(schools: Uni[], input: OverviewInput): Warning[] {
     } else {
       if (window === 'open') openIds.push(id)
 
-      const length = diffDays(open!, close!)
+      const length = open ? diffDays(open, close!) : null
       if (length !== null && length >= 0 && length <= 21) {
         pushWarning(warnings, {
           id: `${id}:short-window`,
@@ -743,12 +752,12 @@ export function buildWarnings(schools: Uni[], input: OverviewInput): Warning[] {
 
       const daysToClose = todayValid ? diffDays(input.today, close!) : null
       if (daysToClose !== null && daysToClose >= 0) {
-        const when = `${formatDisplayDate(close!)} (${daysToClose === 0 ? 'today' : daysToClose === 1 ? 'within 24 hours' : `${daysToClose} days left`})`
+        const when = `${formatDisplayDate(close!)} (${daysToClose === 0 ? 'today' : daysToClose === 1 ? 'tomorrow' : `${daysToClose} days left`})`
         if (daysToClose <= 1) {
           pushWarning(warnings, {
             id: `${id}:deadline-24h`,
             severity: 'critical',
-            title: `${id} closes ${daysToClose === 0 ? 'today' : 'within 24 hours'}`,
+            title: `${id} closes ${daysToClose === 0 ? 'today' : 'tomorrow'}`,
             what: `${name}'s application window closes on ${formatDisplayDate(close!)} (inclusive).`,
             why: 'Late or incomplete submissions and unpaid fees may not be accepted.',
             action: `Submit the application and required payment by ${formatDisplayDate(close!)}; do not wait for the final day.`,
@@ -760,7 +769,7 @@ export function buildWarnings(schools: Uni[], input: OverviewInput): Warning[] {
           pushWarning(warnings, {
             id: `${id}:deadline-72h`,
             severity: 'important',
-            title: `${id} closes within 72 hours`,
+            title: `${id} closes in ${daysToClose} days`,
             what: `${name}'s application window closes on ${formatDisplayDate(close!)} (inclusive).`,
             why: 'Payment and document checks can take time, and the deadline is not extended for incomplete applications.',
             action: 'Finish and submit the application, documents and fee now.',
@@ -774,7 +783,7 @@ export function buildWarnings(schools: Uni[], input: OverviewInput): Warning[] {
             severity: 'important',
             title: `${id} closes within 7 days`,
             what: `${name}'s application window closes on ${formatDisplayDate(close!)} (inclusive).`,
-            why: 'The last week is the most common time for document and payment problems.',
+            why: 'Leave time to resolve document and payment issues.',
             action: 'Complete the application and supporting documents before the closing date.',
             when,
             schoolId: id,
@@ -945,7 +954,7 @@ export function buildCalendarEvents(schools: Uni[], input: OverviewInput): Calen
   for (const school of Array.isArray(schools) ? schools : []) {
     if (!school) continue
     const id = schoolId(school)
-    const windowUrl = firstSafeSourceUrl(school)
+    const windowUrl = getSourceUrl(school,school.windowSource) ?? firstSafeSourceUrl(school)
     if (isValidIsoDate(school.open) && isValidIsoDate(school.close) && school.open <= school.close) {
       add({
         id: `${id.toLowerCase()}-application-window-${school.open}`,
@@ -955,6 +964,10 @@ export function buildCalendarEvents(schools: Uni[], input: OverviewInput): Calen
         url: windowUrl,
       })
     }
+    if(!school.open && school.resultsRelease && isValidIsoDate(school.close))add({
+      id:`${id.toLowerCase()}-deadline-${school.close}`, title:`${id} application deadline`,
+      start:school.close,url:windowUrl
+    })
     if (isValidIsoDate(school.report)) {
       add({
         id: `${id.toLowerCase()}-reporting-${school.report}`,
@@ -1011,10 +1024,8 @@ export function buildTimeline(schools: Uni[], input: OverviewInput): TimelineYea
 
     for (const school of safeSchools) {
       const id = schoolId(school)
-      if (!isValidIsoDate(school.open) || !isValidIsoDate(school.close) || school.open > school.close) continue
-      const open = school.open
-      const close = school.close
-      if (close < yearStart || open > yearEnd) continue
+      const {open,close}=school
+      if (isValidIsoDate(open) && isValidIsoDate(close) && open<=close && close>=yearStart && open<=yearEnd) {
       const clipStart = open < yearStart ? yearStart : open
       const clipEnd = close > yearEnd ? yearEnd : close
       const startOffset = diffDays(yearStart, clipStart) ?? 0
@@ -1034,14 +1045,15 @@ export function buildTimeline(schools: Uni[], input: OverviewInput): TimelineYea
         url: getSourceUrl(school, school.windowSource) ?? firstSafeSourceUrl(school),
       })
 
+      }
       const yearNum = Number(yearStart.slice(0, 4))
       const reportYear = isValidIsoDate(school.report) ? Number(school.report.slice(0, 4)) : null
-      if (isValidIsoDate(school.close) && Number(close.slice(0, 4)) === yearNum) {
+      if (isValidIsoDate(close) && Number(close.slice(0, 4)) === yearNum) {
         milestones.push({
           key: `${id}:deadline:${close}`,
           kind: 'deadline',
           schoolId: id,
-          label: `${id} application deadline${reportYear ? '' : ''}`,
+          label: `${id} application deadline`,
           date: close,
           left: pct(close),
           daysFromToday: isValidIsoDate(input.today) ? diffDays(input.today, close) : null,

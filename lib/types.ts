@@ -1,6 +1,7 @@
 export type Uni = {
  id: string // uppercase abbreviation
  name: string
+ resultsRelease?: boolean
  open?: string
  close?: string
  windowSource?: number
