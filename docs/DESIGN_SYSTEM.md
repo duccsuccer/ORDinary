@@ -1,0 +1,2 @@
+# Field guide
+Warm ivory #faf9f4, black pine #102f28, deep teal #00664f, lime #c4f57b highlights. Night pine surfaces with ivory text. Geist sans, mono uppercase micro labels, 4px spacing, 8/16 radii, fine rules, low shadows. 1160px grid, stack below 760. 44px controls, visible focus, 180ms ease-out, reduced motion. Route line with circular stops for application, ORD and study. Warnings use text and icon. Handle empty/error inline.
