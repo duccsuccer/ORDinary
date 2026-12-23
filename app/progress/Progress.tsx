@@ -5,13 +5,13 @@ import { z } from 'zod';
 import { AlertCircle, CalendarDays, CheckCircle2, Circle, Download, ExternalLink, History, NotebookPen, Plus, Printer, Trash2, Undo2,
   Users } from 'lucide-react';
 import { isValid, parseISO } from 'date-fns';
-import { diffDays, formatDisplayDate as formatDay, singaporeToday } from '../../lib/dates';
+import { applicationWindow, diffDays, formatDisplayDate as formatDay, isValidIsoDate } from '../../lib/dates';
 import type { Uni } from '../../lib/types';
 import { download } from '../download';
+import { needsApplication, STATUSES } from './status';
 import styles from './Progress.module.css';
 
-export const STATUSES = ['Interested', 'Preparing', 'Application started', 'Submitted', 'Payment pending', 'Under consideration',
-  'Interview scheduled', 'Offered', 'Accepted', 'Reserved', 'Rejected', 'Appealing', 'Withdrawn'] as const;
+export { STATUSES };
 
 const statusSchema = z.enum(STATUSES);
 
@@ -20,7 +20,7 @@ const completionSchema = z.object({ done: z.boolean().default(false), doneAt: z.
 const customTaskSchema = completionSchema.extend({
   id: z.string().min(1).max(60),
   label: z.string().trim().min(1).max(160),
-  due: z.iso.date().nullable().default(null),
+  due: z.iso.date().refine(isValidIsoDate).nullable().default(null),
 });
 
 const historyEntrySchema = z.object({ status: statusSchema, at: z.iso.datetime() });
@@ -29,7 +29,8 @@ const uniProgressSchema = z.object({
   status: statusSchema.default('Interested'),
   notes: z.string().max(5000).default(''),
   history: z.array(historyEntrySchema).max(200).default([]),
-  custom: z.array(customTaskSchema).max(100).default([]),
+  custom: z.array(customTaskSchema).max(100)
+    .refine(tasks => new Set(tasks.map(t => t.id)).size === tasks.length, 'Duplicate custom task ID').default([]),
   updatedAt: z.iso.datetime().nullable().default(null),
 });
 
@@ -42,7 +43,7 @@ export type ProgressState = z.infer<typeof progressSchema>;
 type UniProgress = z.infer<typeof uniProgressSchema>;
 type Status = (typeof STATUSES)[number];
 
-const submitted = new Set<Status>(['Submitted', 'Payment pending', 'Under consideration', 'Interview scheduled', 'Offered', 'Accepted', 'Reserved']);
+const submitted = new Set<Status>(['Submitted', 'Payment pending', 'Under consideration', 'Interview scheduled', 'Offered', 'Accepted', 'Reserved', 'Rejected', 'Appealing']);
 
 const EMPTY_UNI = uniProgressSchema.parse({});
 
@@ -66,12 +67,11 @@ function nowIso(): string {
   return new Date().toISOString();
 }
 
-function newId(): string {
-  return `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-}
-
-function daysFromToday(date?: string) {
-  return date ? diffDays(singaporeToday(), date) : null;
+function newId(tasks: UniProgress['custom']): string {
+  const taken = new Set(tasks.map(task => task.id));
+  let index = 1;
+  while (taken.has(`c-${index}`)) index++;
+  return `c-${index}`;
 }
 
 function formatTimestamp(iso: string): string {
@@ -100,13 +100,14 @@ function statusTone(status: Status): 'neutral' | 'progress' | 'positive' | 'nega
 function deadlineLabel(days: number | null, raw?: string): { text: string; urgent: boolean } | null {
   if (!raw) return null;
   if (days === null) return { text: `Closes ${raw}`, urgent: false };
-  if (days < 0) return { text: `Closed ${Math.abs(days)} ${Math.abs(days) === 1 ? 'day' : 'days'} ago`, urgent: true };
+  if (days < 0) return { text: `Closed ${Math.abs(days)} ${Math.abs(days) === 1 ? 'day' : 'days'} ago`, urgent: false };
   if (days === 0) return { text: 'Closes today', urgent: true };
   const text = `Closes in ${days} ${days === 1 ? 'day' : 'days'}`;
   return { text, urgent: days <= 7 };
 }
 
-export default function Progress({ schools, value, onChange }: {
+export default function Progress({ schools, today, value, onChange }: {
+  today: string;
   schools: Uni[];
   value: ProgressState;
   onChange: (v: ProgressState) => void;
@@ -155,13 +156,15 @@ export default function Progress({ schools, value, onChange }: {
   const nextDeadline = useMemo(() => {
     let best: { uni: Uni; days: number } | null = null;
     for (const school of schools) {
-      if (!school.close) continue;
-      const days = daysFromToday(school.close);
+      if (!needsApplication(state.unis[school.id]?.status)) continue;
+      const { close } = applicationWindow(school);
+      if (!close) continue;
+      const days = diffDays(today, close);
       if (days === null || days < 0) continue;
       if (!best || days < best.days) best = { uni: school, days };
     }
     return best;
-  }, [schools]);
+  }, [schools, state.unis, today]);
 
   function pushUndo(label: string) {
     setUndoStack((stack) => [...stack.slice(-19), { label, state }]);
@@ -206,14 +209,14 @@ export default function Progress({ schools, value, onChange }: {
     if (!active) return;
     const label = newLabel.trim();
     if (!label || activeUp.custom.length >= 100) return;
-    const due = /^\d{4}-\d{2}-\d{2}$/.test(newDue) ? newDue : null;
+    const due = isValidIsoDate(newDue) ? newDue : null;
     pushUndo(`Added task “${label.slice(0, 160)}”`);
     const at = nowIso();
     onChange(
       withUni(active.id, {
         custom: [
           ...activeUp.custom,
-          { id: newId(), label: label.slice(0, 160), done: false, doneAt: null, due },
+          { id: newId(activeUp.custom), label: label.slice(0, 160), done: false, doneAt: null, due },
         ],
         updatedAt: at,
       }),
@@ -274,8 +277,8 @@ export default function Progress({ schools, value, onChange }: {
   }
 
   const latestHistory = [...activeUp.history].reverse();
-  const closeDays = active ? daysFromToday(active.close) : null;
-  const closeInfo = active ? deadlineLabel(closeDays, active.close) : null;
+  const { open, close } = applicationWindow(active ?? {});
+  const closeInfo = close && needsApplication(activeUp.status) ? deadlineLabel(diffDays(today, close), close) : null;
 
   return (
     <section className={styles.root} aria-labelledby="progress-title">
@@ -369,13 +372,13 @@ export default function Progress({ schools, value, onChange }: {
                     <h3 className={styles.uniTitle}><span className={styles.uniId}>{active.id}</span> {active.name}</h3>
                   </div>
                   <div className={styles.window}>
-                    {active.open && (
-                      <span className={styles.dateChip}><CalendarDays size={14} aria-hidden="true" />Opens {formatDay(active.open)}</span>
+                    {open && (
+                      <span className={styles.dateChip}><CalendarDays size={14} aria-hidden="true" />Opens {formatDay(open)}</span>
                     )}
-                    {active.close && (
+                    {close && (
                       <span className={`${styles.dateChip} ${closeInfo?.urgent ? styles.dateChipUrgent : ''}`}>
                         <CalendarDays size={14} aria-hidden="true" />
-                        {formatDay(active.close)}
+                        {formatDay(close)}
                       </span>
                     )}
                   </div>
@@ -466,7 +469,7 @@ export default function Progress({ schools, value, onChange }: {
                   ) : (
                     <ul className={styles.checklist}>
                       {items.map((item) => {
-                        const dueDays = item.due ? daysFromToday(item.due) : null;
+                        const dueDays = item.due ? diffDays(today, item.due) : null;
                         const dueInfo = item.due ? deadlineLabel(dueDays, item.due) : null;
                         return (
                           <li key={item.key} className={`${styles.checkItem} ${item.done ? styles.checkItemDone : ''}`}>
@@ -525,7 +528,7 @@ export default function Progress({ schools, value, onChange }: {
                     </div>
                     <div className={styles.addFieldSmall}>
                       <label className={styles.fieldLabel} htmlFor="custom-task-due">Due date (optional)</label>
-                      <input id="custom-task-due" className={styles.input} type="date" value={newDue}
+                      <input id="custom-task-due" className={styles.input} type="date" min="1000-01-01" max="9999-12-31" value={newDue}
                         onChange={(event) => setNewDue(event.target.value)} />
                     </div>
                     <button type="submit" className={styles.primaryButton} disabled={!newLabel.trim() || activeUp.custom.length>=100}>

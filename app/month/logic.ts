@@ -1,5 +1,6 @@
 // Pure month-calendar helpers: no DOM, storage or network access.
-import type { CalendarEvent } from '../../lib/export'
+import type { NormalizedEvent } from '../../lib/export'
+export { normalizeEvents, type NormalizedEvent } from '../../lib/export'
 
 import { addDays, isValidIsoDate as isValidIso, MONTH_NAMES, formatDisplayDate as formatDayLabel } from '../../lib/dates'
 import { safeHttpUrl } from '../../lib/export'
@@ -7,8 +8,6 @@ export { addDays, isValidIso, MONTH_NAMES, formatDayLabel, safeHttpUrl }
 export { diffDays } from '../../lib/dates'
 
 export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const
-
-export type NormalizedEvent = { id: string; title: string; start: string; end: string; url?: string }
 
 export type EventKind = 'window' | 'report' | 'ord' | 'other'
 
@@ -54,23 +53,6 @@ export function buildMonthGrid(year: number, month: number): string[][] {
   const weekCount = Math.ceil((offset + daysInMonth) / 7)
   const start = addDays(first, -offset)
   return Array.from({ length: weekCount }, (_, week) => Array.from({ length: 7 }, (_, day) => addDays(start, week * 7 + day)))
-}
-
-export function normalizeEvents(events: CalendarEvent[]): NormalizedEvent[] {
-  const out: NormalizedEvent[] = []
-  const seen = new Set<string>()
-  for (const event of Array.isArray(events) ? events : []) {
-    if (!event || typeof event !== 'object') continue
-    if (typeof event.id !== 'string' || event.id.trim() === '') continue
-    if (typeof event.title !== 'string' || event.title.trim() === '') continue
-    if (!isValidIso(event.start)) continue
-    if (seen.has(event.id)) continue
-    seen.add(event.id)
-    const end = isValidIso(event.end) && event.end >= event.start ? event.end : event.start
-    const url = safeHttpUrl(event.url)
-    out.push({ id: event.id, title: event.title.trim(), start: event.start, end, ...(url ? { url } : {}) })
-  }
-  return out
 }
 
 /** Leading uppercase abbreviation in the title (NUS, NTU, ORD...), else "Other". */

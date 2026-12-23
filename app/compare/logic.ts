@@ -1,4 +1,4 @@
-import { DAY_MS as DAY, MONTH_NAMES, parseIsoDate as parseIso } from '../../lib/dates'
+import { applicationWindow, DAY_MS as DAY, MONTH_NAMES, parseIsoDate as parseIso } from '../../lib/dates'
 export { formatDisplayDate as formatDay, parseIsoDate as parseIso } from '../../lib/dates'
 import type { Uni } from '../../lib/types'
 
@@ -80,8 +80,9 @@ export type WindowAxis = { start: number; end: number; ticks: AxisTick[] }
 export function buildWindowAxis(universities: Uni[]): WindowAxis | null {
   const dates: number[] = []
   for (const uni of universities) {
-    const open = parseIso(uni.open)
-    const close = parseIso(uni.close)
+    const window = applicationWindow(uni)
+    const open = parseIso(window.open)
+    const close = parseIso(window.close)
     if (open !== null) dates.push(open)
     if (close !== null) dates.push(close)
   }
@@ -99,7 +100,7 @@ export function buildWindowAxis(universities: Uni[]): WindowAxis | null {
   for (
     let cursor = start, month = 0;
     cursor <= end && month < 120;
-    cursor = Date.UTC( new Date(cursor).getUTCFullYear(), new Date(cursor).getUTCMonth() + 1, 1), month += 1
+    cursor = Date.UTC(new Date(cursor).getUTCFullYear(), new Date(cursor).getUTCMonth() + 1, 1), month += 1
   ) {
     ticks.push({ value: cursor, left: ((cursor - start) / span) * 100, label: formatMonth(cursor) })
   }
@@ -116,11 +117,10 @@ export function windowGeometry(
 ): WindowGeometry | null {
   const open = parseIso(openIso)
   const close = parseIso(closeIso)
-  if (open === null && close === null) return null
-  const startRaw = open ?? close!
-  const endRaw = (close ?? open!) + DAY
-  const start = Math.max(axis?.start ?? startRaw, Math.min(startRaw, endRaw))
-  const end = Math.min(endRaw, axis?.end ?? endRaw)
+  if (close === null || (openIso !== undefined && open === null) || (open !== null && open > close)) return null
+  const start = Math.max(axis?.start ?? -Infinity, open ?? close)
+  const end = Math.min(close + DAY, axis?.end ?? Infinity)
+  if (end <= start) return null
   const domainStart = axis?.start ?? start
   const domainEnd = axis?.end ?? end
   const span = Math.max(domainEnd - domainStart, DAY)
@@ -128,6 +128,6 @@ export function windowGeometry(
   return {
     left: Math.max(0, Math.min(100, ((start - domainStart) / span) * 100)),
     width: Math.max(0, Math.min(100, ((end - start) / span) * 100)),
-    days: open !== null && close !== null ? Math.round(Math.abs(close - open) / DAY) + 1 : null,
+    days: open !== null && close !== null ? Math.round((close - open) / DAY) + 1 : null,
   }
 }

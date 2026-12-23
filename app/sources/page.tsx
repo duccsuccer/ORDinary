@@ -3,7 +3,7 @@ import {useState,useMemo} from 'react'
 import QualificationPicker from '../QualificationPicker'
 import {schoolsFor,type Route} from '../../lib/qualifications'
 import type { Uni } from '../../lib/types'
-import { isValidIsoDate as isIsoDate } from '../../lib/dates'
+import { applicationWindow, isValidIsoDate as isIsoDate } from '../../lib/dates'
 import { safeHttpUrl as safeHref } from '../../lib/export'
 import styles from './sources.module.css'
 
@@ -14,7 +14,7 @@ function sourceAt(uni: Uni, index: number | undefined): UniSource | null {
   if (typeof index !== 'number' || !Number.isInteger(index)) return null
   const list = Array.isArray(uni.sources) ? uni.sources : []
   const source = list[index]
-  return source && typeof source === 'object' ? source : null
+  return source && safeHref(source.url) && source.evidence?.trim() && isIsoDate(source.checked) ? source : null
 }
 
 function buildRow(uni: Uni) {
@@ -22,25 +22,16 @@ function buildRow(uni: Uni) {
   const facts = Array.isArray(uni.facts) ? uni.facts : []
   const docs = Array.isArray(uni.docs) ? uni.docs : []
   const gaps: string[] = []
-  const format = (value: unknown): string => (typeof value === 'string' && value.trim() !== '' ? value : '')
-
-  const open = format(uni.open)
-  const close = format(uni.close)
-  const windowSource = sourceAt(uni, uni.windowSource)
-  const hasWindowDates = Boolean(open || close)
-  const windowOk = Boolean(open && close && windowSource)
-  let windowText = 'Dates not yet verified'
-  if (open && close) windowText = `${open} → ${close}`
-  else if (open) windowText = `Opens ${open} · close not yet verified`
-  else if (close) windowText = `Closes ${close} · open not yet verified`
-  if (hasWindowDates && !windowSource) windowText += ' · source link missing'
-  if (!windowOk) {
-    if (!hasWindowDates) gaps.push('Application window dates are not yet verified.')
-    else if (!open || !close) gaps.push('Application window is missing one or both dates.')
-    else gaps.push('Application window has no linked official source.')
+  const { open, close } = applicationWindow(uni)
+  const windowOk = Boolean(close && sourceAt(uni, uni.windowSource))
+  let windowText = close ? `${open ?? 'Results release'} → ${close}` : 'Dates not yet verified'
+  if (!close) gaps.push('Application window dates are missing or inconsistent.')
+  else if (!windowOk) {
+    windowText += ' · source link missing'
+    gaps.push('Application window has no linked official source.')
   }
 
-  const report = format(uni.report)
+  const report = isIsoDate(uni.report) ? uni.report : ''
   const reportSource = sourceAt(uni, uni.reportSource)
   const reportOk = Boolean(report && reportSource)
   let reportText = 'Not yet verified'

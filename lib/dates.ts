@@ -36,7 +36,7 @@ export function addDaysIso(date: string, days: number): string | null {
   const ms = parseIsoDate(date)
   if (ms === null || !Number.isFinite(days)) return null
   const result = ms + Math.trunc(days) * DAY_MS
-  return Math.abs(result) <= 8.64e15 ? isoFromMs(result) : null
+  return result >= Date.UTC(1000, 0, 1) && result < Date.UTC(10000, 0, 1) ? isoFromMs(result) : null
 }
 
 /** Add calendar months, clamping to the last day of the target month. */
@@ -58,4 +58,14 @@ export function formatDisplayDate(date: string | null | undefined): string {
   if (ms === null) return 'Not published'
   const d = new Date(ms)
   return `${d.getUTCDate()} ${MONTH_NAMES[d.getUTCMonth()].slice(0, 3)} ${d.getUTCFullYear()}`
+}
+
+// Only an explicit results-release rule can stand in for a fixed opening date.
+export function applicationWindow(school: { open?: string; close?: string; resultsRelease?: boolean }) {
+  const { open, close, resultsRelease } = school
+  if (isValidIsoDate(close)) {
+    if (resultsRelease === true && open === undefined) return { open: null, close }
+    if (!resultsRelease && isValidIsoDate(open) && open <= close) return { open, close }
+  }
+  return { open: null, close: null }
 }
