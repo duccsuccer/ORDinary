@@ -1,4 +1,6 @@
-'use client';
+'use client'
+
+import DateField from '../DateField';
 
 import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { z } from 'zod';
@@ -12,6 +14,8 @@ import { needsApplication, STATUSES } from './status';
 import styles from './Progress.module.css';
 
 export { STATUSES };
+
+z.config({ jitless: true })
 
 const statusSchema = z.enum(STATUSES);
 
@@ -284,19 +288,25 @@ export default function Progress({ schools, today, value, onChange }: {
     <section className={styles.root} aria-labelledby="progress-title">
       <header className={styles.intro}>
         <div>
-          <p className={styles.micro}>Application tracker</p>
           <h2 id="progress-title" className={styles.title}>Your applications</h2>
           <p className={styles.lede}>
-            Track statuses, write private notes, and work through document checklists. Everything
-            here is entered by you and is not confirmation from any university.
+            Track documents and keep private notes here. Confirm application decisions with each university.
           </p>
         </div>
-        <span className={styles.entryTag}><NotebookPen size={14} aria-hidden="true" />User-entered</span>
+        <div className={`${styles.toolbar} ${styles.noPrint}`}>
+          <button type="button" className={styles.ghostButton} onClick={undo} disabled={!undoStack.length}>
+            <Undo2 size={16} aria-hidden="true" />
+            {undoStack.length ? `Undo: ${undoStack[undoStack.length - 1].label}` : 'Undo'}
+          </button>
+          <span className={styles.undoHint} aria-live="polite">
+            {undoStack.length ? `${undoStack.length} change${undoStack.length === 1 ? '' : 's'} can be undone` : ''}
+          </span>
+        </div>
       </header>
 
       {!schools.length ? (
         <div className={styles.empty} role="status">
-          <AlertCircle size={20} aria-hidden="true" />
+          <AlertCircle size={16} aria-hidden="true" />
           <div>
             <p className={styles.emptyTitle}>No universities to track yet</p>
             <p className={styles.emptyText}>Add or load universities in your plan, then return here to record progress and checklist items.</p>
@@ -328,16 +338,6 @@ export default function Progress({ schools, today, value, onChange }: {
             </div>
           </div>
 
-          <div className={`${styles.toolbar} ${styles.noPrint}`}>
-            <button type="button" className={styles.ghostButton} onClick={undo} disabled={!undoStack.length}>
-              <Undo2 size={16} aria-hidden="true" />
-              {undoStack.length ? `Undo: ${undoStack[undoStack.length - 1].label}` : 'Undo'}
-            </button>
-            <span className={styles.undoHint} aria-live="polite">
-              {undoStack.length ? `${undoStack.length} change${undoStack.length === 1 ? '' : 's'} can be undone` : ''}
-            </span>
-          </div>
-
           <div className={styles.layout}>
             <nav className={`${styles.listPane} ${styles.noPrint}`} aria-label="Universities">
               {schools.map((school) => {
@@ -358,27 +358,26 @@ export default function Progress({ schools, today, value, onChange }: {
                       <span>{doneCount}/{keys.length} docs</span>
                       <span>{percent}%</span>
                     </span>
-                    <span className={styles.bar} aria-hidden="true"><span className={styles.barFill} style={{ width: `${percent}%` }} /></span>
+                    <span className={styles.bar} aria-hidden="true"><span className={styles.barFill} style={{ transform: 'scaleX(' + percent / 100 + ')' }} /></span>
                   </button>
                 );
               })}
             </nav>
 
             {active && (
-              <div className={styles.detail}>
+              <div className={styles.detail} key={active.id}>
                 <div className={styles.detailHead}>
                   <div>
-                    <p className={`${styles.micro} ${styles.noPrint}`}>Selected university</p>
                     <h3 className={styles.uniTitle}><span className={styles.uniId}>{active.id}</span> {active.name}</h3>
                   </div>
                   <div className={styles.window}>
                     {open && (
-                      <span className={styles.dateChip}><CalendarDays size={14} aria-hidden="true" />Opens {formatDay(open)}</span>
+                      <span className={styles.dateChip}><CalendarDays size={16} aria-hidden="true" />Opens {formatDay(open)}</span>
                     )}
                     {close && (
                       <span className={`${styles.dateChip} ${closeInfo?.urgent ? styles.dateChipUrgent : ''}`}>
-                        <CalendarDays size={14} aria-hidden="true" />
-                        {formatDay(close)}
+                        <CalendarDays size={16} aria-hidden="true" />
+                        Closes {formatDay(close)}
                       </span>
                     )}
                   </div>
@@ -388,8 +387,7 @@ export default function Progress({ schools, today, value, onChange }: {
                   <p className={`${styles.deadlineNote} ${closeInfo.urgent ? styles.deadlineUrgent : ''} ${styles.noPrint}`} role="note">
                     {closeInfo.urgent && <AlertCircle size={16} aria-hidden="true" />}
                     <span>
-                      {closeInfo.text} — associated with your checklist for {active.id}. Dates come
-                      from the listed university window; verify with the official source.
+                      {closeInfo.text}. Check the dates with {active.id} before you apply.
                     </span>
                   </p>
                 )}
@@ -397,7 +395,6 @@ export default function Progress({ schools, today, value, onChange }: {
                 <section className={`${styles.block} ${styles.noPrint}`} aria-labelledby="status-heading">
                   <div className={styles.blockHead}>
                     <h4 id="status-heading" className={styles.blockTitle}>Application status</h4>
-                    <span className={styles.entryTag}>Your entry</span>
                   </div>
                   <label className={styles.fieldLabel} htmlFor="progress-status">Where you are with this application</label>
                   <select id="progress-status" className={styles.select} value={activeUp.status}
@@ -412,7 +409,6 @@ export default function Progress({ schools, today, value, onChange }: {
                 <section className={`${styles.block} ${styles.noPrint}`} aria-labelledby="notes-heading">
                   <div className={styles.blockHead}>
                     <h4 id="notes-heading" className={styles.blockTitle}><NotebookPen size={16} aria-hidden="true" /> Personal notes</h4>
-                    <span className={styles.entryTag}>Private · your entry</span>
                   </div>
                   <label className={styles.fieldLabel} htmlFor="progress-notes">Notes for this university</label>
                   <textarea
@@ -484,7 +480,7 @@ export default function Progress({ schools, today, value, onChange }: {
                                   )}
                                   {!item.custom && item.sharedWith > 1 && (
                                     <span className={styles.tag}>
-                                      <Users size={12} aria-hidden="true" />
+                                      <Users size={16} aria-hidden="true" />
                                       Shared across {item.sharedWith} universities
                                     </span>
                                   )}
@@ -493,14 +489,14 @@ export default function Progress({ schools, today, value, onChange }: {
                                   )}
                                   {item.due && dueInfo && (
                                     <span className={`${styles.metaText} ${dueInfo.urgent ? styles.metaUrgent : ''}`}>
-                                      {dueInfo.urgent && <AlertCircle size={12} aria-hidden="true" />}
+                                      {dueInfo.urgent && <AlertCircle size={16} aria-hidden="true" />}
                                       {dueInfo.text}
                                     </span>
                                   )}
                                   {!item.custom && item.source && (
                                     <a className={styles.sourceLink} href={item.source.url} target="_blank" rel="noopener noreferrer">
                                       {item.source.title}
-                                      <ExternalLink size={12} aria-hidden="true" />
+                                      <ExternalLink size={16} aria-hidden="true" />
                                     </a>
                                   )}
                                 </span>
@@ -528,8 +524,7 @@ export default function Progress({ schools, today, value, onChange }: {
                     </div>
                     <div className={styles.addFieldSmall}>
                       <label className={styles.fieldLabel} htmlFor="custom-task-due">Due date (optional)</label>
-                      <input id="custom-task-due" className={styles.input} type="date" min="1000-01-01" max="9999-12-31" value={newDue}
-                        onChange={(event) => setNewDue(event.target.value)} />
+                      <DateField id="custom-task-due" min="1000-01-01" max="9999-12-31" value={newDue} onChange={setNewDue} />
                     </div>
                     <button type="submit" className={styles.primaryButton} disabled={!newLabel.trim() || activeUp.custom.length>=100}>
                       <Plus size={16} aria-hidden="true" />
@@ -541,7 +536,6 @@ export default function Progress({ schools, today, value, onChange }: {
                 <section className={`${styles.block} ${styles.noPrint}`} aria-labelledby="history-heading">
                   <div className={styles.blockHead}>
                     <h4 id="history-heading" className={styles.blockTitle}><History size={16} aria-hidden="true" /> Status history</h4>
-                    <span className={styles.entryTag}>Recorded by you</span>
                   </div>
                   {latestHistory.length === 0 ? (
                     <p className={styles.emptyInline}>No status changes recorded yet. Current status: {activeUp.status}.</p>

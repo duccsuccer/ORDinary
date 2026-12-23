@@ -1,5 +1,7 @@
 'use client'
 
+import DateField from '../DateField'
+
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
 import { AlertTriangle, ArrowLeft, ArrowRight, CalendarDays, Check, CheckCircle2, ClipboardCheck, Copy, Download, ExternalLink, LayoutDashboard,
@@ -17,6 +19,9 @@ import Progress, { progressSchema } from '../progress/Progress'
 import styles from './Workspace.module.css'
 
 const STORAGE_KEY = 'ordinary.plan.v1'
+
+z.config({ jitless: true })
+
 const BACKUP_MAX_BYTES = 1_000_000
 const ALL_SCHOOL_IDS = universities.map((uni) => uni.id)
 
@@ -630,9 +635,9 @@ export default function Workspace() {
             <div className={styles.sharedBody}>
               <span className={styles.sharedIcon} aria-hidden="true">
                 {incomingShare.invalid ? (
-                  <AlertTriangle size={19} />
+                  <AlertTriangle size={16} />
                 ) : (
-                  <Share2 size={19} />
+                  <Share2 size={16} />
                 )}
               </span>
               <div className={styles.sharedCopyWrap}>
@@ -665,8 +670,8 @@ export default function Workspace() {
             </div>
             <div className={styles.sharedActions}>
               {!incomingShare.invalid && (
-                <button type="button" className={`${styles.btn} ${styles.btnLime}`} onClick={cloneShared}>
-                  <Check size={17} aria-hidden="true" />
+                <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={cloneShared}>
+                  <Check size={16} aria-hidden="true" />
                   Clone these schools
                 </button>
               )}
@@ -677,7 +682,7 @@ export default function Workspace() {
 
         {notice && (
           <div className={`${styles.notice} ${styles.noticeInfo}`} role="status">
-            <span className={styles.noticeCopy}><CheckCircle2 size={18} aria-hidden="true" /><span>{notice}</span></span>
+            <span className={styles.noticeCopy}><CheckCircle2 size={16} aria-hidden="true" /><span>{notice}</span></span>
             <button type="button" className={styles.iconButton} onClick={() => setNotice('')} aria-label="Dismiss message">
               <X size={16} aria-hidden="true" />
             </button>
@@ -686,25 +691,25 @@ export default function Workspace() {
 
         {storageError && (
           <div className={`${styles.notice} ${styles.noticeWarn}`} role="alert">
-            <span className={styles.noticeCopy}><AlertTriangle size={18} aria-hidden="true" /><span>{storageError}</span></span>
+            <span className={styles.noticeCopy}><AlertTriangle size={16} aria-hidden="true" /><span>{storageError}</span></span>
           </div>
         )}
 
         {showOnboarding ? (
           <>
             <header className={styles.onboardHead}>
-              <p className={styles.kicker}>Guided plan · Step {plan.step + 1} of 2</p>
-              <h1 className={styles.title}>{plan.step === 0 ? 'Start with your NS timeline.' : 'Shape your university shortlist.'}</h1>
+              <p className={styles.kicker}>Step {plan.step + 1} of 2</p>
+              <h1 className={styles.title}>{plan.step === 0 ? 'Your NS timeline' : 'Your university shortlist'}</h1>
               <p className={styles.lede}>
                 {plan.step === 0
-                  ? 'Two short steps. New plans are saved automatically on this device — no account needed.'
-                  : 'Choose the universities you are considering and what you want us to keep in view. You can edit this later.'}
+                  ? 'Use your qualification and service dates to check when you can start university.'
+                  : 'Choose which universities and opportunities to track. You can change these later.'}
               </p>
             </header>
 
             <div className={styles.onboardGrid}>
               <form
-                className={styles.formCard}
+                className={styles.formCard} key={plan.step}
                 onSubmit={(event) => {
                   event.preventDefault()
                   handlePrimary()
@@ -713,7 +718,7 @@ export default function Workspace() {
               >
                 <div className={styles.stepper}>
                   <span className={`${styles.stepItem} ${ plan.step === 0 ? styles.stepActive : styles.stepDone }`}>
-                    <span className={styles.stepNumber} aria-hidden="true">{plan.step === 0 ? '1' : <Check size={14} />}</span>
+                    <span className={styles.stepNumber} aria-hidden="true">{plan.step === 0 ? '1' : <Check size={16} />}</span>
                     <span>About you</span>
                   </span>
                   <span className={styles.stepLine} aria-hidden="true" />
@@ -763,7 +768,7 @@ export default function Workspace() {
                             </label>
                           ))}
                         </div>
-                        <p className={styles.help}>Choose where you are now. You can change this whenever your NS timeline changes.</p>
+                        <p className={styles.help}>Your status helps us check which dates apply to you.</p>
                       </fieldset>
 
                       {answers.nsStatus !== 'Completed' && (
@@ -772,13 +777,13 @@ export default function Workspace() {
                             Enlistment date{' '}
                             <span className={styles.optional}>Optional</span>
                           </label>
-                          <input id="enlistment" className={styles.control} type="date" min="2000-01-01" max="2100-12-31" value={answers.enlistment}
-                            onChange={(event) => updateAnswers({ enlistment: event.target.value }) }
+                          <DateField id="enlistment" value={answers.enlistment}
+                            onChange={enlistment => updateAnswers({ enlistment })}
                             aria-invalid={enlistmentError ? true : undefined}
                             aria-describedby={ enlistmentError ? 'enlistment-error' : undefined } />
                           {enlistmentError && (
                             <p id="enlistment-error" className={styles.errorText} role="alert">
-                              <AlertTriangle size={14} aria-hidden="true" />
+                              <AlertTriangle size={16} aria-hidden="true" />
                               <span>{enlistmentError}</span>
                             </p>
                           )}
@@ -787,8 +792,8 @@ export default function Workspace() {
 
                       <div className={`${styles.field} ${ answers.nsStatus === 'Completed' ? styles.fieldFull : '' }`}>
                         <label className={styles.label} htmlFor="ord">ORD date</label>
-                        <input id="ord" className={styles.control} type="date" min="2000-01-01" max="2100-12-31" value={answers.ord} disabled={answers.ordUnknown}
-                          onChange={(event) => handleOrdChange(event.target.value)} aria-invalid={ordError ? true : undefined}
+                        <DateField id="ord" value={answers.ord}
+                          onChange={handleOrdChange} aria-invalid={ordError ? true : undefined}
                           aria-describedby={ordError ? 'ord-error' : 'ord-help'} />
                         <label className={styles.inlineCheck}>
                           <input type="checkbox" checked={answers.ordUnknown} onChange={(event) => handleUnknownChange(event.target.checked) } />
@@ -796,13 +801,12 @@ export default function Workspace() {
                         </label>
                         {ordError ? (
                           <p id="ord-error" className={styles.errorText} role="alert">
-                            <AlertTriangle size={14} aria-hidden="true" />
+                            <AlertTriangle size={16} aria-hidden="true" />
                             <span>{ordError}</span>
                           </p>
                         ) : (
                           <p id="ord-help" className={styles.help}>
-                            Dates follow Singapore time. Leave unknown if you have not
-                            received your ORD date.
+                            All dates use Singapore time.
                           </p>
                         )}
                       </div>
@@ -848,7 +852,7 @@ export default function Workspace() {
                       </div>
                       {schoolError && (
                         <p id="schools-error" className={styles.errorText} role="alert">
-                          <AlertTriangle size={14} aria-hidden="true" />
+                          <AlertTriangle size={16} aria-hidden="true" />
                           <span>{schoolError}</span>
                         </p>
                       )}
@@ -917,7 +921,7 @@ export default function Workspace() {
                   <div className={styles.actionLeft}>
                     {plan.step === 1 && (
                       <button type="button" className={styles.btn} onClick={() => setPlan((prev) => ({ ...prev, step: 0 })) }>
-                        <ArrowLeft size={17} aria-hidden="true" />
+                        <ArrowLeft size={16} aria-hidden="true" />
                         Back
                       </button>
                     )}
@@ -929,12 +933,12 @@ export default function Workspace() {
                     {plan.step === 0 ? (
                       <>
                         Continue
-                        <ArrowRight size={17} aria-hidden="true" />
+                        <ArrowRight size={16} aria-hidden="true" />
                       </>
                     ) : (
                       <>
                         {plan.onboarded ? 'Save and view plan' : 'See my plan'}
-                        <Check size={17} aria-hidden="true" />
+                        <Check size={16} aria-hidden="true" />
                       </>
                     )}
                   </button>
@@ -942,15 +946,15 @@ export default function Workspace() {
               </form>
 
               <aside className={styles.preview} aria-label="Live plan preview">
-                <p className={styles.previewKicker}>Live preview</p>
+                <p className={styles.previewKicker}>Your timeline</p>
                 {daysToOrd === null ? (
                   <>
-                    <p className={styles.previewCountdown}>ORD date unknown</p>
-                    <p className={styles.previewLead}>We&apos;ll keep timing flexible and won&apos;t guess dates for you.</p>
+                    <p className={styles.previewCountdown} key={effectiveOrd}>ORD date pending</p>
+                    <p className={styles.previewLead}>Add your ORD date to see your countdown.</p>
                   </>
                 ) : (
                   <>
-                    <p className={styles.previewCountdown}>{countdownText}</p>
+                    <p className={styles.previewCountdown} key={effectiveOrd}>{countdownText}</p>
                     <p className={styles.previewLead}>{effectiveOrd ? displayDate(effectiveOrd) : ''}{daysToOrd < 0 ? ' · ORD has passed' : ''}</p>
                   </>
                 )}
@@ -961,7 +965,7 @@ export default function Workspace() {
                   <RouteStop done={effectiveStatus === 'Completed'} label="National Service" value={STATUS_PREVIEW[effectiveStatus]}
                     note={ordRouteNote} />
                   <RouteStop label="Matriculation" value={`Target intake ${answers.intakeYear}`}
-                    note="Final matriculation depends on each university's published dates and NS requirements." />
+                    note="Confirm reporting dates and NS requirements with your university." />
                 </ol>
 
                 <hr className={styles.previewDivider} />
@@ -1002,7 +1006,7 @@ export default function Workspace() {
                 {answers.qualification==='Other qualification' && <p role="alert">No application dates for this qualification. Confirm your route with admissions.</p>}
                 <div className={styles.metaRow}>
                   <span className={styles.metaChip}>
-                    <CalendarDays size={15} aria-hidden="true" />
+                    <CalendarDays size={16} aria-hidden="true" />
                     <span>ORD <strong>{effectiveOrd ? displayDate(effectiveOrd) : 'Unknown'}</strong></span>
                   </span>
                   <span className={styles.metaChip}>
@@ -1017,9 +1021,9 @@ export default function Workspace() {
                 </div>
               </div>
               <div className={styles.shellActions}>
-                <button type="button" className={styles.btn} onClick={startEditing}><Pencil size={17} aria-hidden="true" />Edit answers</button>
-                <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={() => setTab('share')}>
-                  <Share2 size={17} aria-hidden="true" />
+                <button type="button" className={styles.btn} onClick={startEditing}><Pencil size={16} aria-hidden="true" />Edit answers</button>
+                <button type="button" className={styles.btn} onClick={() => setTab('share')}>
+                  <Share2 size={16} aria-hidden="true" />
                   Share plan
                 </button>
               </div>
@@ -1029,13 +1033,13 @@ export default function Workspace() {
               {tabs.map(({ id, label, icon: Icon }) => (
                 <button key={id} type="button" className={`${styles.tab} ${tab === id ? styles.tabActive : ''}`}
                   aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)}>
-                  <Icon size={17} aria-hidden="true" />
+                  <Icon size={16} aria-hidden="true" />
                   {label}
                 </button>
               ))}
             </nav>
 
-            <div className={styles.tabPanel}>
+            <div className={styles.tabPanel} key={tab}>
               {tab==='overview' && <Returning schools={selectedSchools} ord={effectiveOrd} today={today}
                 accepted={selectedSchools.filter(u=>['Accepted','Reserved'].includes(plan.progress.unis[u.id]?.status)).map(u=>u.id)}
                 done={Object.entries(plan.progress.checklist).filter(([k,v])=>k.startsWith('return:')&&v.done).map(([k])=>k.slice(7))}
@@ -1064,13 +1068,7 @@ export default function Workspace() {
               {tab === 'share' && (
                 <div className={styles.dataGrid}>
                   <section className={styles.card} aria-labelledby="share-heading">
-                    <div className={styles.cardHead}>
-                      <div>
-                        <p className={styles.kicker}>Private link</p>
-                        <h2 id="share-heading" className={styles.cardTitle}>Share your shortlist</h2>
-                      </div>
-                      <span className={styles.cardIcon} aria-hidden="true"><Share2 size={19} /></span>
-                    </div>
+                    <h2 id="share-heading" className={styles.cardTitle}>Share your shortlist</h2>
                     <p className={styles.cardCopy}>
                       The link contains only the university IDs you picked. It never
                       includes your ORD date, GPA, study-field note or progress.
@@ -1100,17 +1098,17 @@ export default function Workspace() {
                         </div>
                         <div className={styles.btnRow}>
                           <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={() => void handleCopyLink()}>
-                            <Copy size={17} aria-hidden="true" />
+                            <Copy size={16} aria-hidden="true" />
                             Copy link
                           </button>
                           {canNativeShare && (
                             <button type="button" className={styles.btn} onClick={() => void handleNativeShare()}>
-                              <Share2 size={17} aria-hidden="true" />
+                              <Share2 size={16} aria-hidden="true" />
                               Share…
                             </button>
                           )}
                           <a className={styles.btn} href={activeShareUrl} target="_blank" rel="noopener noreferrer">
-                            <ExternalLink size={17} aria-hidden="true" />
+                            <ExternalLink size={16} aria-hidden="true" />
                             Preview
                           </a>
                         </div>
@@ -1123,7 +1121,7 @@ export default function Workspace() {
                         <div className={styles.btnRow}>
                           <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={() => void handleCreateShareLink()}
                             disabled={selectedSchools.length === 0}>
-                            <Share2 size={17} aria-hidden="true" />
+                            <Share2 size={16} aria-hidden="true" />
                             {shareLink ? 'Create new link' : 'Create share link'}
                           </button>
                         </div>
@@ -1134,39 +1132,31 @@ export default function Workspace() {
                       <p className={styles.statusText} role="status">{shareMessage}</p>
                     )}
                     <p className={styles.finePrint}>
-                      <ShieldCheck size={15} aria-hidden="true" />
-                      <span>Recipients see a shortlist preview and can clone those choices into their own local plan.</span>
+                      <ShieldCheck size={16} aria-hidden="true" />
+                      <span>Anyone with the link can copy the shortlist into their own plan.</span>
                     </p>
                   </section>
 
                   <div className={styles.stack}>
                     <section className={styles.card} aria-labelledby="backup-heading">
-                      <div className={styles.cardHead}>
-                        <div>
-                          <p className={styles.kicker}>Local backup</p>
-                          <h2 id="backup-heading" className={styles.cardTitle}>Keep a copy</h2>
-                        </div>
-                        <span className={styles.cardIcon} aria-hidden="true"><Download size={19} /></span>
-                      </div>
+                      <h2 id="backup-heading" className={styles.cardTitle}>Back up your plan</h2>
                       <p className={styles.cardCopy}>
-                        Download a versioned JSON backup of your answers and progress,
-                        or restore one you saved earlier. Backup files include personal
-                        plan data, so keep them private.
+                        Save your answers and progress in a JSON file or restore a previous backup. Keep the file private.
                       </p>
                       <div className={styles.btnRow}>
-                        <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={handleDownloadBackup}>
-                          <Download size={17} aria-hidden="true" />
+                        <button type="button" className={styles.btn} onClick={handleDownloadBackup}>
+                          <Download size={16} aria-hidden="true" />
                           Download backup
                         </button>
                         <label className={`${styles.btn} ${styles.fileButton}`}>
-                          <Upload size={17} aria-hidden="true" />
+                          <Upload size={16} aria-hidden="true" />
                           Restore backup
                           <input className={styles.srOnly} type="file" accept="application/json,.json"
                             onChange={(event) => void handleRestore(event)} />
                         </label>
                       </div>
                       {restoreError && (
-                        <p className={styles.errorText} role="alert"><AlertTriangle size={14} aria-hidden="true" /><span>{restoreError}</span></p>
+                        <p className={styles.errorText} role="alert"><AlertTriangle size={16} aria-hidden="true" /><span>{restoreError}</span></p>
                       )}
                       {restoreMessage && (
                         <p className={styles.statusText} role="status">{restoreMessage}</p>
@@ -1174,13 +1164,7 @@ export default function Workspace() {
                     </section>
 
                     <section className={`${styles.card} ${styles.dangerCard}`} aria-labelledby="reset-heading">
-                      <div className={styles.cardHead}>
-                        <div>
-                          <p className={styles.kicker}>Privacy control</p>
-                          <h2 id="reset-heading" className={styles.cardTitle}>Clear this device</h2>
-                        </div>
-                        <span className={`${styles.cardIcon} ${styles.cardIconDanger}`} aria-hidden="true"><RotateCcw size={19} /></span>
-                      </div>
+                      <h2 id="reset-heading" className={styles.cardTitle}>Delete this plan</h2>
                       {!confirmReset ? (
                         <>
                           <p className={styles.cardCopy}>
@@ -1189,7 +1173,7 @@ export default function Workspace() {
                           </p>
                           <div className={styles.btnRow}>
                             <button type="button" className={`${styles.btn} ${styles.btnDanger}`} onClick={() => setConfirmReset(true)}>
-                              <RotateCcw size={17} aria-hidden="true" />
+                              <RotateCcw size={16} aria-hidden="true" />
                               Reset all local data
                             </button>
                           </div>
@@ -1202,7 +1186,7 @@ export default function Workspace() {
                           </p>
                           <div className={styles.btnRow}>
                             <button type="button" className={`${styles.btn} ${styles.btnDanger}`} onClick={handleReset}>
-                              <RotateCcw size={17} aria-hidden="true" />
+                              <RotateCcw size={16} aria-hidden="true" />
                               Yes, clear everything
                             </button>
                             <button type="button" className={styles.btn} onClick={() => setConfirmReset(false)}>Cancel</button>
@@ -1210,7 +1194,7 @@ export default function Workspace() {
                         </div>
                       )}
                       <p className={styles.finePrint}>
-                        <ShieldCheck size={15} aria-hidden="true" />
+                        <ShieldCheck size={16} aria-hidden="true" />
                         <span>No account, no analytics, no server sync. Share links exclude ORD, GPA, notes and progress by design.</span>
                       </p>
                     </section>

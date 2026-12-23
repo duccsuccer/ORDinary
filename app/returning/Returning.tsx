@@ -80,7 +80,6 @@ export default function Returning({ schools, ord, accepted, done, onChange }: Re
   return (
     <section className={styles.root} aria-labelledby="returning-title">
       <header className={styles.intro}>
-        <p className={styles.micro}>Returning NSmen</p>
         <h2 id="returning-title">Returning after National Service</h2>
         <p className={styles.lede}>
           Shown for schools you marked Accepted or Reserved. Those entries are your own record,
@@ -128,7 +127,7 @@ export default function Returning({ schools, ord, accepted, done, onChange }: Re
               <div className={styles.evidence}>
                 {links.length ? links.map((source) => (
                   <span key={source.url}>
-                    <a href={source.url} target="_blank" rel="noopener noreferrer">{source.title} <ExternalLink size={14} aria-hidden="true" /></a>
+                    <a href={source.url} target="_blank" rel="noopener noreferrer">{source.title} <ExternalLink size={16} aria-hidden="true" /></a>
                     {source.checked && <small>Checked {source.checked}</small>}
                   </span>
                 )) : (

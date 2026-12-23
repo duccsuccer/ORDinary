@@ -1,7 +1,11 @@
 'use client'
 
+import SectionNav from '../SectionNav'
+
+import DateField from '../DateField'
+
 import { useMemo, useState } from 'react'
-import { AlertTriangle, ArrowRight, CalendarDays, CheckCircle2, ChevronDown, Clock, Download, ExternalLink, Info, RefreshCw } from 'lucide-react'
+import { Bell, Route, GraduationCap, CircleDollarSign, SlidersHorizontal, AlertTriangle, ArrowRight, CalendarDays, CheckCircle2, ChevronDown, Clock, Download, ExternalLink, Info, RefreshCw } from 'lucide-react'
 import type { Uni } from '../../lib/types'
 import { calendar, type CalendarEvent } from '../../lib/export'
 import { buildOverview, defaultTimelineYear, formatDateRange, formatDisplayDate, getAllFacts, getEvidence, getNsFacts, isSafeHttpUrl,
@@ -85,9 +89,9 @@ function markerKindLabel(kind: TimelineMarker['kind']): string {
 
 function WarningGlyph({ severity }: { severity: Severity }) {
   if (severity === 'critical' || severity === 'important') {
-    return <AlertTriangle aria-hidden="true" size={18} />
+    return <AlertTriangle aria-hidden="true" size={16} />
   }
-  return <Info aria-hidden="true" size={18} />
+  return <Info aria-hidden="true" size={16} />
 }
 
 function WarningItem({ warning }: { warning: Warning }) {
@@ -100,9 +104,9 @@ function WarningItem({ warning }: { warning: Warning }) {
         <p><strong>Why it matters:</strong> {warning.why}</p>
         <p><strong>What to do:</strong> {warning.action}</p>
         <div className={css.warningFoot}>
-          <span><Clock aria-hidden="true" size={14} /> {warning.when}</span>
+          <span><Clock aria-hidden="true" size={16} /> {warning.when}</span>
           {warning.url && isSafeHttpUrl(warning.url) ? (
-            <a href={warning.url} target="_blank" rel="noopener noreferrer">Official source <ExternalLink aria-hidden="true" size={14} /></a>
+            <a href={warning.url} target="_blank" rel="noopener noreferrer">Official source <ExternalLink aria-hidden="true" size={16} /></a>
           ) : null}
         </div>
       </div>
@@ -115,7 +119,7 @@ function FactLine({ fact }: { fact: EvidenceFact }) {
     <li>
       <strong>{fact.label}:</strong> {fact.text}{' '}
       {fact.url && isSafeHttpUrl(fact.url) ? (
-        <a href={fact.url} target="_blank" rel="noopener noreferrer">Source <ExternalLink aria-hidden="true" size={12} /></a>
+        <a href={fact.url} target="_blank" rel="noopener noreferrer">Source <ExternalLink aria-hidden="true" size={16} /></a>
       ) : null}
     </li>
   )
@@ -125,7 +129,7 @@ function SimGap({ item }: { item: SimulationItem }) {
   const conflict = item.gapToReport !== null && item.gapToReport <= 0
   return (
     <p className={css.simGap} data-conflict={conflict ? 'true' : 'false'}>
-      {conflict ? <AlertTriangle aria-hidden="true" size={14} /> : <Clock aria-hidden="true" size={14} />}
+      {conflict ? <AlertTriangle aria-hidden="true" size={16} /> : <Clock aria-hidden="true" size={16} />}
       {gapText(item.gapToReport)}
     </p>
   )
@@ -224,6 +228,15 @@ export default function Overview({ schools, ord, status, today, fundingFirst, tr
           <span className={css.micro}>ORD countdown</span>
           <p className={css.ordBig}>{model.ordCountdown.label}</p>
           <p className={css.ordDetail}>{model.ordCountdown.detail}</p>
+          <svg viewBox="0 0 360 112" className={css.contours} aria-hidden="true" fill="none">
+            {Array.from({length:14},(_,i)=><path key={i} stroke="currentColor" opacity=".23"
+              d={`M-20 ${47+i*5} Q41 ${15+i*6} 116 ${41+i*5} T247 ${36+i*4} T380 ${27+i*6}`}/>)}
+            <path d="M24 48Q68 32 130 57T270 36" stroke="currentColor" strokeWidth="2" strokeDasharray="5 5"/>
+            <circle cx="24" cy="48" r="4" fill="currentColor"/>
+            <circle cx="270" cy="36" r="5" fill="currentColor"/>
+            <path d="M270 36V5" stroke="currentColor" strokeWidth="1.5"/>
+            <path d="M270 5 290 11 270 17Z" fill="currentColor"/>
+          </svg>
           <div className={css.ordFoot}>
             <span className={css.ordStatus}>{status ? `Status: ${status}` : 'Status not set'}</span>
             <span className={css.ordFootNote}>
@@ -237,20 +250,19 @@ export default function Overview({ schools, ord, status, today, fundingFirst, tr
         </div>
 
         <div className={css.actionCard}>
-          <span className={css.micro}>Most important next action</span>
+          <span className={css.micro}>Next action{!payments.length && top ? ' · ' + top.schoolId : ''}</span>
           {payments.length ? <>
             <h2>Check outstanding fees</h2>
             <p>{payments.map(s=>s.id).join(', ')} · You marked payment as pending. Check the fee deadline and payment receipt in each portal.</p>
             <a href="#universities">Review official requirements</a>
           </> : top ? (
             <>
-              <p className={css.actionSchool}>{top.schoolId}</p>
               <h2>{top.label}</h2>
               <p className={css.actionReasoning}>{top.reasoning}</p>
               <p className={css.actionNext}><ArrowRight aria-hidden="true" size={16} /><span>{top.nextAction}</span></p>
               <div className={css.actionFoot}>
                 <a className={css.actionLink} href={`#uni-${slugId(top.schoolId)}`}>
-                  Open {top.schoolId} recommendation <ArrowRight aria-hidden="true" size={15} />
+                  Open {top.schoolId} recommendation <ArrowRight aria-hidden="true" size={16} />
                 </a>
               </div>
             </>
@@ -277,17 +289,23 @@ export default function Overview({ schools, ord, status, today, fundingFirst, tr
         </div>
       </section>
 
-      <nav className="plan-links" aria-label="Plan shortcuts">
-        <a href="#timeline">Timeline</a><a href="#monthly">Calendar</a><a href="#universities">Actions</a><a href="#opportunities">Funding</a><a href="#simulator">What if?</a><a href="#calendar">Export</a>
-      </nav>
+      <div className={css.guide}>
+      <SectionNav className={css.shortcuts} label="Plan shortcuts">
+        <span className={css.micro}>In your plan</span>
+        {([
+          ['overview-warnings','Warnings',Bell], ['timeline','Timeline',Route], ['monthly','Calendar',CalendarDays],
+          ['universities','Actions',GraduationCap], ['opportunities','Funding',CircleDollarSign],
+          ['simulator','What if?',SlidersHorizontal], ['calendar','Export',Download]
+        ] as const).map(([id,name,Icon])=><a key={id} href={'#'+id}><Icon size={16}/>{name}</a>)}
+      </SectionNav>
+      <div className={css.chapters}>
       <section id="overview-warnings" className={css.section} aria-labelledby="warnings-heading">
         <div className={css.sectionHead}>
 
           <h2 id="warnings-heading">Warnings <span className={css.headCount}>{active.warnings.length}</span></h2>
-          <p>Uncertainty and deadline risks are stated in text, with the action to take.</p>
         </div>
         {active.warnings.length === 0 ? (
-          <p className={css.calmState}><CheckCircle2 aria-hidden="true" size={18} /> No active warnings for the dates recorded in this plan.</p>
+          <p className={css.calmState}><CheckCircle2 aria-hidden="true" size={16} /> No active warnings for the dates recorded in this plan.</p>
         ) : (
           <ul className={css.warningList}>{active.warnings.map((warning) => ( <WarningItem key={warning.id} warning={warning} /> ))}</ul>
         )}
@@ -295,7 +313,6 @@ export default function Overview({ schools, ord, status, today, fundingFirst, tr
 
       <section id="timeline" className={css.section} aria-labelledby="timeline-heading">
         <div className={css.sectionHead}>
-          <span className={css.micro}>Multi-year chronology</span>
           <h2 id="timeline-heading">Timeline</h2>
           <p>
             Application windows are shown as duration bars, clipped by calendar year, with published deadlines,
@@ -325,7 +342,7 @@ export default function Overview({ schools, ord, status, today, fundingFirst, tr
                 ))}
               </div>
               <button type="button" className={css.secondaryButton} onClick={jumpToToday} disabled={!todayYearExists}>
-                <CalendarDays aria-hidden="true" size={15} /> Jump to today
+                <CalendarDays aria-hidden="true" size={16} /> Jump to today
               </button>
             </div>
 
@@ -418,7 +435,7 @@ export default function Overview({ schools, ord, status, today, fundingFirst, tr
                 </div>
                 {selectedBar.url && isSafeHttpUrl(selectedBar.url) ? (
                   <a href={selectedBar.url} target="_blank" rel="noopener noreferrer">
-                    Official source <ExternalLink aria-hidden="true" size={14} />
+                    Official source <ExternalLink aria-hidden="true" size={16} />
                   </a>
                 ) : null}
               </div>
@@ -446,8 +463,7 @@ export default function Overview({ schools, ord, status, today, fundingFirst, tr
       <section id="monthly" className={css.section}><h2>Monthly calendar</h2><Month events={model.events} today={today}/></section>
       <section id="universities" className={css.section} aria-labelledby="universities-heading">
         <div className={css.sectionHead}>
-          <span className={css.micro}>University by university</span>
-          <h2 id="universities-heading">Actions, evidence & NS facts</h2>
+          <h2 id="universities-heading">University requirements</h2>
           <p>
             Each recommendation is based only on published dates and your recorded NS status. Unknown dates stay
             unknown instead of being inferred.
@@ -541,7 +557,7 @@ export default function Overview({ schools, ord, status, today, fundingFirst, tr
                           {evidence.map((source) => (
                             <li key={source.url}>
                               <a href={source.url} target="_blank" rel="noopener noreferrer">
-                                {source.title} <ExternalLink aria-hidden="true" size={13} />
+                                {source.title} <ExternalLink aria-hidden="true" size={16} />
                               </a>
                               <span className={css.checked}>Checked {source.checked}</span>
                               {source.evidence ? <p>{source.evidence}</p> : null}
@@ -563,7 +579,6 @@ export default function Overview({ schools, ord, status, today, fundingFirst, tr
       <Opportunities schools={schoolList} fundingFirst={fundingFirst}/>
       <section id="simulator" className={css.section} aria-labelledby="simulator-heading">
         <div className={css.sectionHead}>
-          <span className={css.micro}>What-if · isolated scenario</span>
           <h2 id="simulator-heading">ORD simulator</h2>
           <p>
             Move your hypothetical ORD date to compare recommendations side by side. This scenario is computed on
@@ -575,7 +590,7 @@ export default function Overview({ schools, ord, status, today, fundingFirst, tr
           <div className={css.simControls}>
             <label htmlFor="what-if-ord">Hypothetical ORD date</label>
             <div className={css.simInputRow}>
-              <input id="what-if-ord" type="date" className={css.dateInput} value={whatIf} onChange={(event) => setWhatIf(event.target.value)} />
+              <DateField id="what-if-ord" value={whatIf} onChange={setWhatIf} />
               {presets.map((preset) => (
                 <button key={preset.label} type="button" className={css.secondaryButton} aria-pressed={whatIf === preset.value}
                   onClick={() => setWhatIf(preset.value)}>
@@ -583,7 +598,7 @@ export default function Overview({ schools, ord, status, today, fundingFirst, tr
                 </button>
               ))}
               <button type="button" className={css.secondaryButton} onClick={() => setWhatIf(isValidIsoDate(ord) ? ord : '')}>
-                <RefreshCw aria-hidden="true" size={15} /> Reset
+                <RefreshCw aria-hidden="true" size={16} /> Reset
               </button>
             </div>
             <p className={css.hint}>
@@ -633,7 +648,7 @@ export default function Overview({ schools, ord, status, today, fundingFirst, tr
                       <SimGap item={item} />
                       <p className={css.simNext}>{item.whatIfNextAction}</p>
                       <details className={css.simWhy}>
-                        <summary>Why this recommendation applies <ChevronDown aria-hidden="true" size={14} /></summary>
+                        <summary>Why this recommendation applies <ChevronDown aria-hidden="true" size={16} /></summary>
                         <p>{item.whatIfReasoning}</p>
                       </details>
                     </div>
@@ -648,7 +663,6 @@ export default function Overview({ schools, ord, status, today, fundingFirst, tr
 
       <section id="calendar" className={css.section} aria-labelledby="calendar-heading">
         <div className={css.sectionHead}>
-          <span className={css.micro}>Take it with you</span>
           <h2 id="calendar-heading">Calendar export</h2>
           <p>
             Download published application windows, reporting dates and your ORD as an .ics file for Apple
@@ -714,6 +728,8 @@ export default function Overview({ schools, ord, status, today, fundingFirst, tr
           ) : null}
         </div>
       </section>
+      </div>
+      </div>
     </div>
   )
 }

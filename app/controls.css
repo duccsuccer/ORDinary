@@ -1,0 +1,56 @@
+/* Keep native option semantics, keyboard controls, and a system menu fallback. */
+main select{color-scheme:inherit}
+@supports (appearance:base-select){
+  main select,main select::picker(select){appearance:base-select}
+  main select{align-items:center;overflow:hidden;gap:8px;text-overflow:ellipsis;white-space:normal}
+  main select::picker-icon{content:"";width:7px;height:7px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;rotate:45deg;margin:-3px 3px 0 auto;flex:none;transition:rotate .2s var(--ease)}
+  main select:open::picker-icon{rotate:225deg}
+  main select::picker(select){background:var(--surface);color:var(--ink);border:1px solid var(--edge);border-radius:12px;padding:5px;margin-block:6px;box-shadow:var(--shadow);max-height:min(350px,52dvh);max-width:calc(100vw - 24px);overscroll-behavior:contain;scrollbar-width:thin}
+  main select:open::picker(select){animation:pop .16s var(--ease)}
+  main select option{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:40px;white-space:normal;padding:8px 12px;border-radius:8px;line-height:1.35;font-family:inherit;font-size:14px;font-weight:500;cursor:pointer;transition:background-color var(--feedback)}
+  main option:checked{background:var(--tint);color:var(--accent)}
+  main option::checkmark{order:2}
+  main option:is(:hover,:focus-visible){background:var(--wash);outline-offset:-2px}
+  main option:disabled{color:var(--muted);opacity:.55;cursor:default}
+}
+.dateField{position:relative;min-width:0;min-height:44px;width:100%;font-size:15px}
+.dateFace{position:absolute;inset:0;display:flex;align-items:center;gap:12px;border:1px solid var(--edge);border-radius:8px;background:var(--surface);padding:0 16px;transition:background-color var(--feedback),border-color var(--feedback)}
+.dateFace svg{flex:none;color:var(--muted)}
+.dateFace svg:last-child{margin-left:auto}
+.dateField:has(.datePanel:popover-open) .dateFace svg:last-child{rotate:180deg}
+.dateField:has(input[aria-invalid=true]) .dateFace{border-color:var(--danger-f)}
+.dateField:has(input:disabled) .dateFace{background:var(--wash);color:var(--muted)}
+.dateField:has(input:enabled):hover .dateFace,.dateField:focus-within .dateFace{border-color:var(--accent)}
+.dateField>input{display:block;position:absolute;inset:0;width:100%;height:100%;opacity:0;border-radius:8px;cursor:pointer;padding:0 12px;border:0;background:var(--surface)}
+.dateField>input:disabled{cursor:not-allowed}
+.dateField>input:focus-visible{opacity:1;background:var(--surface)}
+.dateField>input::-webkit-calendar-picker-indicator{display:none}
+#simulator .dateField{max-width:236px}
+.datePanel{position:fixed;inset:auto;margin:0;padding:12px;background:var(--surface);color:var(--ink);border:1px solid var(--edge);border-radius:14px;box-shadow:var(--shadow);width:min(356px,100vw - 20px);max-height:calc(100dvh - 20px);overscroll-behavior:contain;scrollbar-width:thin;font-size:14px}
+.dateField .datePanel :is(button,select){color:inherit;display:flex;align-items:center;justify-content:center;border:0;border-radius:8px;background:none;height:44px;padding:0;font-size:14px;font-weight:500}
+.dateNav,.dateFoot{display:flex;align-items:center;justify-content:space-between;gap:4px}
+.dateField .dateNav button{width:36px}
+.dateField .dateNav select{padding:0 8px;background:var(--wash);height:36px;font-size:13px;min-width:0}
+.datePanel button:is(:hover,:focus-visible):enabled{background:var(--wash);outline-offset:-2px}
+.dateDays{margin-block:8px;font-variant-numeric:tabular-nums;animation:arrive .19s var(--ease)}
+.dateDays>div{display:grid;grid-template-columns:repeat(7,1fr);align-items:center;text-align:center}
+.dateDays span{color:var(--muted);font:12px/32px var(--mono)}
+.dateField .dateDays [data-outside=true]{color:var(--muted);font-weight:400}
+.dateField .dateDays [aria-current=date]{color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.dateDays button[aria-selected=true]:enabled{background:var(--lime);color:var(--on-lime);font-weight:600}
+.dateDays [aria-selected=true]:focus-visible{outline-color:var(--on-lime)}
+.datePanel button:disabled{opacity:.45}
+.dateFoot{border-top:1px solid var(--line);padding-top:6px}
+.dateField .dateFoot button{padding:0 12px;color:var(--accent)}
+
+.dateField .dateFoot button:nth-child(2){color:var(--muted)}
+.dateField .dateDays button[aria-selected=true]{color:var(--on-lime)}
+@media(max-height:445px){
+  .datePanel{padding:8px 12px}
+  .dateField .datePanel button{height:clamp(30px,9dvh,40px)}
+  .dateDays{margin-block:4px}
+  .dateDays span{line-height:24px}
+}
+@media(prefers-reduced-motion:reduce){
+  main select::picker-icon,main select:open::picker(select){animation:none;transition:none}
+}

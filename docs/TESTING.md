@@ -10,3 +10,7 @@ See [Planner invariants](INVARIANTS.md) for the Z3 proofs, their assumptions, co
 - `tests/visual.mjs` covers screenshots and axe scans on the home, plan, compare and sources pages in both themes. It checks seven viewport widths.
 
 Freeze time with Playwright's clock where dates matter. Lighthouse is run separately and recorded in `.swarm/VERIFICATION.md`. Verify two schools before six on future dataset changes.
+
+The interface suite in `tests/interface.mjs` exercises search, theme persistence, date keyboard navigation, Singapore midnight, leap day and all four date entry contexts. Set `BASE_URL` to the local production URL before running the browser suites. With no arguments, `tests/visual.mjs` checks all four pages. Set `BROWSER=webkit` or `BROWSER=firefox` to run any browser suite outside Chrome; install those engines once with `npx playwright install webkit firefox`. The default remains Chrome.
+
+The visual suite also checks that My plan and the qualification options fit on one line. When checking the source matrix on a phone, scroll the table horizontally and confirm the university ID stays in view while the page stays within the viewport.

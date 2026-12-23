@@ -1,10 +1,11 @@
-import {chromium,expect} from '@playwright/test'
+import {expect} from '@playwright/test'
+import {launchBrowser} from './browser.mjs'
 import AxeBuilder from '@axe-core/playwright'
 import {mkdir,readFile} from 'node:fs/promises'
 import assert from 'node:assert/strict'
 const base=process.env.BASE_URL||'http://localhost:3131'
 await mkdir('test-results',{recursive:true})
-const browser=await chromium.launch({channel:process.env.CHROME_CHANNEL||'chrome'})
+const browser=await launchBrowser()
 try {
  for(const route of ['A-Level','IB']){
   const context=await browser.newContext({viewport:{width:320,height:800},timezoneId:'America/Los_Angeles',reducedMotion:'reduce'})
@@ -49,8 +50,8 @@ try {
    assert.equal(overflow,0,route+' '+width)
    await page.locator('#monthly').screenshot({path:'test-results/'+route+width+'.png'})
   }
-  for(const mode of ['light','dark']){
-   if(mode==='dark')await button('Dark mode').click()
+  for(const mode of ['dark','light']){
+   if(mode==='light')await button('Dark mode').click()
    await page.waitForTimeout(350)
    const {violations}=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze()
    for(const v of violations){console.error(mode,v.id,v.nodes[0].target,v.nodes[0].failureSummary);process.exitCode=1}
