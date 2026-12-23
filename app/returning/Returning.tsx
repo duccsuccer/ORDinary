@@ -2,6 +2,7 @@
 
 import { ExternalLink } from 'lucide-react'
 import type { Uni } from '../../lib/types'
+import { isValidIsoDate as isDate } from '../../lib/dates'
 import styles from './Returning.module.css'
 
 type ReturningProps = {
@@ -66,7 +67,6 @@ const PLANS: Record<string, Plan> = {
   },
 }
 
-const isDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value)
 const taskId = (schoolId: string, key: string) => `returning:${schoolId}:${key}`
 
 export default function Returning({ schools, ord, accepted, done, onChange }: ReturningProps) {
@@ -99,19 +99,12 @@ export default function Returning({ schools, ord, accepted, done, onChange }: Re
           return (
             <article key={school.id} className={styles.card} aria-labelledby={`returning-${school.id}`}>
               <div className={styles.head}>
-                <div>
-                  <span className={styles.id}>{school.id}</span>
-                  <h3 id={`returning-${school.id}`}>{school.name}</h3>
-                </div>
+                <div><span className={styles.id}>{school.id}</span><h3 id={`returning-${school.id}`}>{school.name}</h3></div>
                 <span className={styles.progress}>{checkedCount} of {plan.tasks.length} checked</span>
               </div>
 
               {facts.length ? (
-                <div className={styles.guidance}>
-                  {facts.map((fact) => (
-                    <p key={fact.label}><strong>{fact.label}:</strong> {fact.text}</p>
-                  ))}
-                </div>
+                <div className={styles.guidance}>{facts.map((fact) => ( <p key={fact.label}><strong>{fact.label}:</strong> {fact.text}</p> ))}</div>
               ) : (
                 <p className={styles.guidance}>
                   No reviewed returning-NSman guidance is attached to this school record. Check the
@@ -135,9 +128,7 @@ export default function Returning({ schools, ord, accepted, done, onChange }: Re
               <div className={styles.evidence}>
                 {links.length ? links.map((source) => (
                   <span key={source.url}>
-                    <a href={source.url} target="_blank" rel="noopener noreferrer">
-                      {source.title} <ExternalLink size={14} aria-hidden="true" />
-                    </a>
+                    <a href={source.url} target="_blank" rel="noopener noreferrer">{source.title} <ExternalLink size={14} aria-hidden="true" /></a>
                     {source.checked && <small>Checked {source.checked}</small>}
                   </span>
                 )) : (

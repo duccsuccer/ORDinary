@@ -2,28 +2,13 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
-import {
-  AlertTriangle,
-  ArrowLeft,
-  ArrowRight,
-  CalendarDays,
-  Check,
-  CheckCircle2,
-  ClipboardCheck,
-  Copy,
-  Download,
-  ExternalLink,
-  LayoutDashboard,
-  Pencil,
-  RotateCcw,
-  Share2,
-  ShieldCheck,
-  Upload,
-  X,
-} from 'lucide-react'
+import { AlertTriangle, ArrowLeft, ArrowRight, CalendarDays, Check, CheckCircle2, ClipboardCheck, Copy, Download, ExternalLink, LayoutDashboard,
+  Pencil, RotateCcw, Share2, ShieldCheck, Upload, X } from 'lucide-react'
 import { z } from 'zod'
+import { download } from '../download'
 import Returning from '../returning/Returning'
-import {schoolsFor} from '../../lib/qualifications'
+import { diffDays, formatDisplayDate as displayDate, isValidIsoDate as isIsoDate, singaporeToday } from '../../lib/dates'
+import { qualifications, schoolsFor } from '../../lib/qualifications'
 import { universities } from '../../lib/data'
 import { readShare, share } from '../../lib/export'
 import type { Uni } from '../../lib/types'
@@ -40,29 +25,11 @@ type ProgressData = z.infer<typeof progressSchema>
 const nsStatusSchema = z.enum(['Serving', 'Awaiting', 'Completed'])
 type NsStatus = z.infer<typeof nsStatusSchema>
 
-const qualificationSchema = z.enum([
-  'Polytechnic Diploma',
-  'A-Level',
-  'IB',
-  'Other qualification',
-])
+const qualificationSchema = z.enum([...qualifications, 'Other qualification'])
 type Qualification = z.infer<typeof qualificationSchema>
 
-const gpaBandSchema = z.enum([
-  'not_provided',
-  '4.0+',
-  '3.5-3.99',
-  '3.0-3.49',
-  'below-3.0',
-])
+const gpaBandSchema = z.enum(['not_provided', '4.0+', '3.5-3.99', '3.0-3.49', 'below-3.0'])
 type GpaBand = z.infer<typeof gpaBandSchema>
-
-const QUALIFICATIONS: Qualification[] = [
-  'Polytechnic Diploma',
-  'A-Level',
-  'IB',
-  'Other qualification',
-]
 
 const STATUS_OPTIONS: { value: NsStatus; label: string }[] = [
   { value: 'Serving', label: 'Serving now' },
@@ -70,11 +37,7 @@ const STATUS_OPTIONS: { value: NsStatus; label: string }[] = [
   { value: 'Completed', label: 'Completed NS' },
 ]
 
-const STATUS_PREVIEW: Record<NsStatus, string> = {
-  Serving: 'Currently serving NS',
-  Awaiting: 'Awaiting enlistment',
-  Completed: 'NS completed',
-}
+const STATUS_PREVIEW: Record<NsStatus, string> = { Serving: 'Currently serving NS', Awaiting: 'Awaiting enlistment', Completed: 'NS completed' }
 
 const GPA_OPTIONS: { value: GpaBand; label: string }[] = [
   { value: 'not_provided', label: 'Prefer not to say' },
@@ -84,9 +47,7 @@ const GPA_OPTIONS: { value: GpaBand; label: string }[] = [
   { value: 'below-3.0', label: 'Below 3.0' },
 ]
 
-const isoDateString = z
-  .string()
-  .refine((value) => value === '' || isIsoDate(value), 'Enter a valid date.')
+const isoDateString = z.string().refine((value) => value === '' || isIsoDate(value), 'Enter a valid date.')
 
 const answersSchema = z.object({
   qualification: qualificationSchema,
@@ -114,66 +75,26 @@ const planEnvelopeSchema = z.object({
   progress: z.unknown(),
 })
 
-const backupFileSchema = planEnvelopeSchema.extend({
-  app: z.literal('ordinary').optional(),
-  exportedAt: z.string().optional(),
-})
+const backupFileSchema = planEnvelopeSchema.extend({ app: z.literal('ordinary').optional(), exportedAt: z.string().optional() })
 
-type PlanState = {
-  version: 1
-  onboarded: boolean
-  step: number
-  answers: Answers
-  progress: ProgressData
-}
+type PlanState = z.infer<typeof planEnvelopeSchema> & { progress: ProgressData }
 
-type Tab = 'overview' | 'progress' | 'share'
+const tabs = [
+  { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+  { id: 'progress', label: 'Progress', icon: ClipboardCheck },
+  { id: 'share', label: 'Share & data', icon: Share2 },
+] as const
+type Tab = typeof tabs[number]['id']
+
+const interests = [
+  { key: 'early', title: 'Early admissions', short: 'Early admissions', help: 'Early rounds or opening windows where a university offers them.' },
+  { key: 'aptitude', title: 'Aptitude-based admissions (ABA)', short: 'Aptitude-based',
+    help: 'Portfolios, interviews or tests where a university offers them.' },
+  { key: 'scholarship', title: 'Scholarships & financial aid', short: 'Scholarships & aid', help: 'Scholarship and aid deadlines relevant to you.' },
+] as const
+
 type IncomingShare = { ids: string[]; invalid: boolean }
 type ShareLink = { url: string; ids: string[] }
-
-function isIsoDate(value: string): boolean {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
-  if (!match) return false
-  const year = Number(match[1] ?? 0)
-  const month = Number(match[2] ?? 0)
-  const day = Number(match[3] ?? 0)
-  const date = new Date(Date.UTC(year, month - 1, day))
-  return (
-    date.getUTCFullYear() === year &&
-    date.getUTCMonth() === month - 1 &&
-    date.getUTCDate() === day
-  )
-}
-
-function singaporeToday(): string {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Singapore',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(new Date())
-  const part = (type: string) => parts.find((item) => item.type === type)?.value ?? ''
-  return `${part('year')}-${part('month')}-${part('day')}`
-}
-
-function displayDate(value: string): string {
-  if (!isIsoDate(value)) return value
-  return new Intl.DateTimeFormat('en-SG', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    timeZone: 'UTC',
-  }).format(new Date(`${value}T00:00:00Z`))
-}
-
-function daysUntil(target: string, today: string): number | null {
-  if (!isIsoDate(target) || !isIsoDate(today)) return null
-  const toUtc = (value: string) => {
-    const [year, month, day] = value.split('-').map(Number)
-    return Date.UTC(year ?? 1970, (month ?? 1) - 1, day ?? 1)
-  }
-  return Math.round((toUtc(target) - toUtc(today)) / 86_400_000)
-}
 
 function academicYear(intakeYear: number): string {
   return `${intakeYear}/${String((intakeYear + 1) % 100).padStart(2, '0')}`
@@ -187,16 +108,11 @@ function yearOptions(start: number, end: number, include: number): number[] {
 }
 
 function sanitizeAnswers(input: Answers, onboarded: boolean): Answers {
-  const allowed = new Set(ALL_SCHOOL_IDS)
-  const schools = Array.from(new Set(input.schools.filter((id) => allowed.has(id))))
-  const orderedSchools =
-    schools.length > 0
-      ? ALL_SCHOOL_IDS.filter((id) => schools.includes(id))
-      : [...ALL_SCHOOL_IDS]
+  const schools = ALL_SCHOOL_IDS.filter(id => input.schools.includes(id))
   const ordUnknown = input.ordUnknown || (input.ord === '' && onboarded)
   return {
     ...input,
-    schools: orderedSchools,
+    schools: schools.length ? schools : [...ALL_SCHOOL_IDS],
     ordUnknown,
     ord: ordUnknown ? '' : input.ord,
     fields: input.fields.slice(0, 160),
@@ -206,23 +122,11 @@ function sanitizeAnswers(input: Answers, onboarded: boolean): Answers {
 function createDefaultPlan(today: string): PlanState {
   const year = Number(today.slice(0, 4))
   return {
-    version: 1,
-    onboarded: false,
-    step: 0,
+    version: 1, onboarded: false, step: 0,
     answers: {
-      qualification: 'Polytechnic Diploma',
-      gradYear: year,
-      nsStatus: 'Serving',
-      enlistment: '',
-      ord: '',
-      ordUnknown: true,
-      schools: [...ALL_SCHOOL_IDS],
-      fields: '',
-      intakeYear: 2027,
-      early: false,
-      aptitude: false,
-      scholarship: false,
-      gpaBand: 'not_provided',
+      qualification: 'Polytechnic Diploma', gradYear: year, intakeYear: 2027, gpaBand: 'not_provided',
+      nsStatus: 'Serving', enlistment: '', ord: '', ordUnknown: true, schools: [...ALL_SCHOOL_IDS],
+      fields: '', early: false, aptitude: false, scholarship: false,
     },
     progress: progressSchema.parse({}),
   }
@@ -230,11 +134,7 @@ function createDefaultPlan(today: string): PlanState {
 
 function clearHash(): void {
   if (typeof window === 'undefined') return
-  window.history.replaceState(
-    null,
-    '',
-    `${window.location.pathname}${window.location.search}`,
-  )
+  window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`)
 }
 
 async function copyText(text: string): Promise<boolean> {
@@ -260,6 +160,17 @@ async function copyText(text: string): Promise<boolean> {
   } catch {
     return false
   }
+}
+
+function RouteStop({ done, label, value, note }: { done?: boolean; label: string; value: string; note: string }) {
+  return (
+    <li className={done ? `${styles.routeStop} ${styles.routeStopDone}` : styles.routeStop}>
+      <span className={styles.routeDot} aria-hidden="true" />
+      <p className={styles.routeLabel}>{label}</p>
+      <p className={styles.routeValue}>{value}</p>
+      <p className={styles.routeNote}>{note}</p>
+    </li>
+  )
 }
 
 export default function Workspace() {
@@ -304,103 +215,79 @@ export default function Workspace() {
     if (initializedRef.current) return
     initializedRef.current = true
     queueMicrotask(() => {
+      const warnings: string[] = []
+      let nextPlan = createDefaultPlan(today)
+      let savedRaw: string | null = null
 
-    const warnings: string[] = []
-    let nextPlan = createDefaultPlan(today)
-    let savedRaw: string | null = null
-
-    try {
-      savedRaw = window.localStorage.getItem(STORAGE_KEY)
-    } catch {
-      warnings.push(
-        'This browser blocked local storage, so your plan will only last for this visit.',
-      )
-    }
-
-    if (savedRaw) {
       try {
-        const stored = planEnvelopeSchema.safeParse(JSON.parse(savedRaw) as unknown)
-        if (!stored.success) {
-          warnings.push("We couldn't read your saved plan, so we started fresh.")
-        } else {
-          const savedProgress = progressSchema.safeParse(stored.data.progress)
-          if (!savedProgress.success) {
-            warnings.push("Saved progress couldn't be read and was reset.")
-          }
-          const safeAnswers = sanitizeAnswers(stored.data.answers, stored.data.onboarded)
-          if (
-            safeAnswers.schools.length !== stored.data.answers.schools.length ||
-            stored.data.answers.schools.length === 0
-          ) {
-            warnings.push(
-              'Some saved university choices were unavailable and have been updated.',
-            )
-          }
-          nextPlan = {
-            version: 1,
-            onboarded: stored.data.onboarded,
-            step: stored.data.step === 1 ? 1 : 0,
-            answers: safeAnswers,
-            progress: savedProgress.success
-              ? savedProgress.data
-              : progressSchema.parse({}),
-          }
-        }
+        savedRaw = window.localStorage.getItem(STORAGE_KEY)
       } catch {
-        warnings.push("We couldn't read your saved plan, so we started fresh.")
-      }
-    }
-
-    const hash = window.location.hash
-    if (hash) {
-      const params = new URLSearchParams(hash.replace(/^#/, ''))
-      const ordParam = params.get('ord')
-      const shareParam = params.get('share')
-
-      if (ordParam !== null && shareParam === null) {
-        if (isIsoDate(ordParam) && ordParam>='2000-01-01' && ordParam<='2100-12-31') {
-          if(nextPlan.onboarded && nextPlan.answers.ord!==ordParam){
-            previousPlan.current=nextPlan
-            setEditing(true)
-            nextPlan={...nextPlan,step:0}
-          }
-          nextPlan = {
-            ...nextPlan,
-            answers: {
-              ...nextPlan.answers,
-              ord: ordParam,
-              ordUnknown: false,
-              nsStatus:
-                ordParam <= today
-                  ? 'Completed'
-                  : nextPlan.answers.nsStatus === 'Awaiting'
-                    ? 'Awaiting'
-                    : 'Serving',
-            },
-          }
-        } else {
-          warnings.push("The ORD date in that link wasn't valid, so it wasn't applied.")
-        }
-        clearHash()
+        warnings.push('This browser blocked local storage, so your plan will only last for this visit.')
       }
 
-      if (shareParam !== null) {
-        const shared = readShare(`#share=${shareParam}`, ALL_SCHOOL_IDS)
-        if (shared && shared.length > 0) {
-          setIncomingShare({ ids: shared, invalid: false })
-        } else {
-          setIncomingShare({ ids: [], invalid: true })
+      if (savedRaw) {
+        try {
+          const stored = planEnvelopeSchema.parse(JSON.parse(savedRaw))
+          const progress = progressSchema.safeParse(stored.progress)
+          if (!progress.success) warnings.push("Saved progress couldn't be read and was reset.")
+          const answers = sanitizeAnswers(stored.answers, stored.onboarded)
+          if (answers.schools.length !== stored.answers.schools.length) {
+            warnings.push('Some saved university choices were unavailable and have been updated.')
+          }
+          nextPlan = { ...stored, answers, progress: progress.success ? progress.data : progressSchema.parse({}) }
+        } catch {
+          warnings.push("We couldn't read your saved plan, so we started fresh.")
         }
       }
-    }
 
-    if (savedRaw && warnings.some(w=>w.includes("couldn't"))) {
-      try { window.localStorage.setItem(STORAGE_KEY+'.recovery',savedRaw) }
-      catch { skipNextSaveRef.current=true }
-    }
-    setPlan(nextPlan)
-    if (warnings.length > 0) setNotice(warnings.join(' '))
-    setHydrated(true)
+      const hash = window.location.hash
+      if (hash) {
+        const params = new URLSearchParams(hash.replace(/^#/, ''))
+        const ordParam = params.get('ord')
+        const shareParam = params.get('share')
+
+        if (ordParam !== null && shareParam === null) {
+          if (isIsoDate(ordParam) && ordParam>='2000-01-01' && ordParam<='2100-12-31') {
+            if(nextPlan.onboarded && nextPlan.answers.ord!==ordParam){
+              previousPlan.current=nextPlan
+              setEditing(true)
+              nextPlan={...nextPlan,step:0}
+            }
+            nextPlan = {
+              ...nextPlan,
+              answers: {
+                ...nextPlan.answers,
+                ord: ordParam,
+                ordUnknown: false,
+                nsStatus:
+                  ordParam <= today
+                    ? 'Completed'
+                    : nextPlan.answers.nsStatus === 'Awaiting' ? 'Awaiting' : 'Serving',
+              },
+            }
+          } else {
+            warnings.push("The ORD date in that link wasn't valid, so it wasn't applied.")
+          }
+          clearHash()
+        }
+
+        if (shareParam !== null) {
+          const shared = readShare(`#share=${shareParam}`, ALL_SCHOOL_IDS)
+          if (shared && shared.length > 0) {
+            setIncomingShare({ ids: shared, invalid: false })
+          } else {
+            setIncomingShare({ ids: [], invalid: true })
+          }
+        }
+      }
+
+      if (savedRaw && warnings.some(w=>w.includes("couldn't"))) {
+        try { window.localStorage.setItem(STORAGE_KEY+'.recovery',savedRaw) }
+        catch { skipNextSaveRef.current=true }
+      }
+      setPlan(nextPlan)
+      if (warnings.length > 0) setNotice(warnings.join(' '))
+      setHydrated(true)
     })
   }, [today])
 
@@ -425,28 +312,22 @@ export default function Workspace() {
   )
   const selectedKey = selectedSchools.map((uni) => uni.id).join('|')
 
-  const effectiveOrd =
-    !answers.ordUnknown && isIsoDate(answers.ord) ? answers.ord : ''
+  const effectiveOrd = !answers.ordUnknown && isIsoDate(answers.ord) ? answers.ord : ''
   const effectiveStatus: NsStatus =
     answers.nsStatus === 'Completed' || (effectiveOrd !== '' && effectiveOrd <= today)
       ? 'Completed'
       : answers.nsStatus
-  const daysToOrd = daysUntil(effectiveOrd, today)
-  const ordUnknownLabel =
-    answers.nsStatus === 'Completed'
-      ? "I don't remember my exact ORD date"
-      : "I don't know my ORD date yet"
+  const daysToOrd = diffDays(today, effectiveOrd)
+  const ordUnknownLabel = answers.nsStatus === 'Completed' ? "I don't remember my exact ORD date" : "I don't know my ORD date yet"
 
   let enlistmentError = ''
   if (answers.nsStatus !== 'Completed' && answers.enlistment) {
     if (!isIsoDate(answers.enlistment)) {
       enlistmentError = 'Enter a valid enlistment date (YYYY-MM-DD).'
     } else if (answers.nsStatus === 'Serving' && answers.enlistment > today) {
-      enlistmentError =
-        'That enlistment date is in the future. Choose Awaiting enlistment if you have not enlisted yet.'
+      enlistmentError = 'That enlistment date is in the future. Choose Awaiting enlistment if you have not enlisted yet.'
     } else if (answers.nsStatus === 'Awaiting' && answers.enlistment < today) {
-      enlistmentError =
-        'That enlistment date has passed. Choose Serving if you have already enlisted.'
+      enlistmentError = 'That enlistment date has passed. Choose Serving if you have already enlisted.'
     }
   }
 
@@ -457,69 +338,39 @@ export default function Workspace() {
     } else if (!isIsoDate(answers.ord)) {
       ordError = 'Enter a valid ORD date (YYYY-MM-DD).'
     } else if (answers.nsStatus === 'Completed' && answers.ord > today) {
-      ordError =
-        'That ORD date is in the future. Choose Serving or Awaiting enlistment, or update the date.'
+      ordError = 'That ORD date is in the future. Choose Serving or Awaiting enlistment, or update the date.'
     } else if (answers.nsStatus !== 'Completed' && answers.ord <= today) {
       ordError = 'This ORD date has arrived or passed. Set your NS status to Completed.'
     } else if (
-      answers.enlistment &&
-      isIsoDate(answers.enlistment) &&
+      answers.enlistment && isIsoDate(answers.enlistment) &&
       answers.ord <= answers.enlistment
     ) {
       ordError = 'ORD must be after your enlistment date.'
     }
   }
 
-  const schoolError =
-    answers.schools.length === 0
-      ? 'Choose at least one university so we can build your plan.'
-      : ''
-  const stepInvalid =
-    plan.step === 0 ? Boolean(ordError || enlistmentError) : Boolean(schoolError)
+  const schoolError = answers.schools.length === 0 ? 'Choose at least one university so we can build your plan.' : ''
+  const stepInvalid = plan.step === 0 ? Boolean(ordError || enlistmentError) : Boolean(schoolError)
   const gradYearOptions = yearOptions(todayYear - 6, todayYear + 6, answers.gradYear)
   const intakeYearOptions = yearOptions(todayYear, todayYear + 6, answers.intakeYear)
-  const activeShareUrl =
-    shareLink && shareLink.ids.join('|') === selectedKey ? shareLink.url : ''
-  const canNativeShare =
-    typeof navigator !== 'undefined' && typeof navigator.share === 'function'
+  const activeShareUrl = shareLink && shareLink.ids.join('|') === selectedKey ? shareLink.url : ''
+  const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function'
 
   function updateAnswers(patch: Partial<Answers>): void {
-    setPlan((prev) => ({
-      ...prev,
-      answers: { ...prev.answers, ...patch },
-    }))
+    setPlan((prev) => ({ ...prev, answers: { ...prev.answers, ...patch } }))
   }
 
-  function handleOrdChange(value: string): void {
-    setPlan((prev) => {
-      const nextAnswers: Answers = {
-        ...prev.answers,
-        ord: value,
-        ordUnknown: false,
-      }
-      if (isIsoDate(value) && value <= today) nextAnswers.nsStatus = 'Completed'
-      return { ...prev, answers: nextAnswers }
-    })
+  function handleOrdChange(ord: string) {
+    updateAnswers({ ord, ordUnknown: false, ...(isIsoDate(ord) && ord <= today && { nsStatus: 'Completed' }) })
   }
 
-  function handleUnknownChange(checked: boolean): void {
-    setPlan((prev) => ({
-      ...prev,
-      answers: {
-        ...prev.answers,
-        ordUnknown: checked,
-        ord: checked ? '' : prev.answers.ord,
-      },
-    }))
+  function handleUnknownChange(ordUnknown: boolean) {
+    updateAnswers({ ordUnknown, ...(ordUnknown && { ord: '' }) })
   }
 
   function toggleSchool(id: string): void {
-    const next = answers.schools.includes(id)
-      ? answers.schools.filter((school) => school !== id)
-      : [...answers.schools, id]
-    updateAnswers({
-      schools: ALL_SCHOOL_IDS.filter((school) => next.includes(school)),
-    })
+    const next = answers.schools.includes(id) ? answers.schools.filter((school) => school !== id) : [...answers.schools, id]
+    updateAnswers({ schools: ALL_SCHOOL_IDS.filter((school) => next.includes(school)) })
   }
 
   function handlePrimary(): void {
@@ -532,11 +383,7 @@ export default function Workspace() {
       ...prev,
       onboarded: true,
       step: 0,
-      answers: {
-        ...prev.answers,
-        fields: prev.answers.fields.trim(),
-        ord: prev.answers.ordUnknown ? '' : prev.answers.ord,
-      },
+      answers: { ...prev.answers, fields: prev.answers.fields.trim(), ord: prev.answers.ordUnknown ? '' : prev.answers.ord },
     }))
     setEditing(false)
     setTab('overview')
@@ -558,10 +405,7 @@ export default function Workspace() {
   function cloneShared(): void {
     if (!incomingShare || incomingShare.invalid) return
     const ids = plan.onboarded ? [...new Set([...plan.answers.schools,...incomingShare.ids])] : incomingShare.ids
-    setPlan((prev) => ({
-      ...prev,
-      answers: { ...prev.answers, schools: [...ids] },
-    }))
+    setPlan((prev) => ({ ...prev, answers: { ...prev.answers, schools: [...ids] } }))
     setIncomingShare(null)
     setShareLink(null)
     setShareMessage('')
@@ -594,21 +438,13 @@ export default function Workspace() {
   async function handleCopyLink(): Promise<void> {
     if (!activeShareUrl) return
     const copied = await copyText(activeShareUrl)
-    setShareMessage(
-      copied
-        ? 'Link copied to clipboard.'
-        : 'Could not copy automatically. Select the link above and copy it.',
-    )
+    setShareMessage(copied ? 'Link copied to clipboard.' : 'Could not copy automatically. Select the link above and copy it.')
   }
 
   async function handleNativeShare(): Promise<void> {
     if (!activeShareUrl || typeof navigator.share !== 'function') return
     try {
-      await navigator.share({
-        title: 'ORDinary shortlist',
-        text: 'My university shortlist on ORDinary',
-        url: activeShareUrl,
-      })
+      await navigator.share({ title: 'ORDinary shortlist', text: 'My university shortlist on ORDinary', url: activeShareUrl })
       setShareMessage('Shared.')
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return
@@ -618,30 +454,10 @@ export default function Workspace() {
 
   function handleDownloadBackup(): void {
     try {
-      const payload = {
-        app: 'ordinary',
-        version: 1,
-        exportedAt: new Date().toISOString(),
-        onboarded: plan.onboarded,
-        step: plan.step,
-        answers: plan.answers,
-        progress: plan.progress,
-      }
-      const blob = new Blob([JSON.stringify(payload, null, 2)], {
-        type: 'application/json',
-      })
-      const url = URL.createObjectURL(blob)
-      const anchor = document.createElement('a')
-      anchor.href = url
-      anchor.download = `ordinary-plan-${today}.json`
-      document.body.appendChild(anchor)
-      anchor.click()
-      anchor.remove()
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      const payload = { app: 'ordinary', exportedAt: new Date().toISOString(), ...plan }
+      download(`ordinary-plan-${today}.json`, JSON.stringify(payload, null, 2), 'application/json')
       setRestoreError('')
-      setRestoreMessage(
-        'Backup downloaded. It includes personal plan data, so keep it private.',
-      )
+      setRestoreMessage('Backup downloaded. It includes personal plan data, so keep it private.')
     } catch {
       setRestoreMessage('')
       setRestoreError('Could not create the backup file in this browser.')
@@ -654,63 +470,50 @@ export default function Workspace() {
     setRestoreError('')
     setRestoreMessage('')
     if (!file) return
-    if (file.size > BACKUP_MAX_BYTES) {
-      setRestoreError('That backup is larger than 1 MB and was not restored.')
-      return
-    }
+    if (file.size > BACKUP_MAX_BYTES) return setRestoreError('That backup is larger than 1 MB and was not restored.')
     let text: string
+    let raw: unknown
     try {
       text = await file.text()
     } catch {
-      setRestoreError('Could not read that file. Try again.')
-      return
+      return setRestoreError('Could not read that file. Try again.')
     }
-    let raw: unknown
     try {
-      raw = JSON.parse(text) as unknown
+      raw = JSON.parse(text)
     } catch {
-      setRestoreError('That file is not valid JSON, so nothing changed.')
-      return
+      return setRestoreError('That file is not valid JSON, so nothing changed.')
     }
     const parsed = backupFileSchema.safeParse(raw)
-    if (!parsed.success) {
-      setRestoreError(
-        'That file is not a valid ORDinary backup or uses an unsupported version.',
-      )
-      return
-    }
+    if (!parsed.success) return setRestoreError('That file is not a valid ORDinary backup or uses an unsupported version.')
     const restoredProgress = progressSchema.safeParse(parsed.data.progress)
-    if (!restoredProgress.success) {
-      setRestoreError('That backup has invalid progress data, so nothing changed.')
-      return
-    }
-    const allowed = new Set(ALL_SCHOOL_IDS)
-    const schools = Array.from(
-      new Set(parsed.data.answers.schools.filter((id) => allowed.has(id))),
-    )
-    if (schools.length === 0) {
-      setRestoreError(
-        'That backup has no available universities, so nothing changed.',
-      )
-      return
+    if (!restoredProgress.success) return setRestoreError('That backup has invalid progress data, so nothing changed.')
+    if (!parsed.data.answers.schools.some(id => ALL_SCHOOL_IDS.includes(id))) {
+      return setRestoreError('That backup has no available universities, so nothing changed.')
     }
     const restored: PlanState = {
       version: 1,
       onboarded: parsed.data.onboarded,
-      step: parsed.data.step === 1 ? 1 : 0,
-      answers: sanitizeAnswers({ ...parsed.data.answers, schools }, parsed.data.onboarded),
+      step: parsed.data.step,
+      answers: sanitizeAnswers(parsed.data.answers, parsed.data.onboarded),
       progress: restoredProgress.data,
     }
     if(!window.confirm('Replace this device’s current plan and progress with the backup?'))return
-    setPlan(restored)
+    replacePlan(restored)
+    setRestoreMessage('Backup restored on this device.')
+  }
+
+  function replacePlan(next: PlanState) {
+    previousPlan.current = null
+    setPlan(next)
     setEditing(false)
     setTab('overview')
     setIncomingShare(null)
     setShareLink(null)
     setShareMessage('')
+    setRestoreError('')
+    setRestoreMessage('')
     setConfirmReset(false)
     clearHash()
-    setRestoreMessage('Backup restored on this device.')
   }
 
   function handleReset(): void {
@@ -721,17 +524,7 @@ export default function Workspace() {
       setStorageError('Storage access blocked. Clear site data in your browser to remove any saved copy.')
     }
     skipNextSaveRef.current = true
-    setPlan(createDefaultPlan(today))
-    setEditing(false)
-    setTab('overview')
-    setIncomingShare(null)
-    setShareLink(null)
-    setShareMessage('')
-    setRestoreError('')
-    setRestoreMessage('')
-    setConfirmReset(false)
-    clearHash()
-    previousPlan.current=null
+    replacePlan(createDefaultPlan(today))
     setNotice('Plan reset. Check any storage warning above.')
   }
 
@@ -751,11 +544,7 @@ export default function Workspace() {
       : daysToOrd !== null && daysToOrd < 0
         ? `ORD was ${displayDate(effectiveOrd)}.`
         : `ORD ${displayDate(effectiveOrd)}.`
-  const activeInterestLabels = [
-    answers.early ? 'Early admissions' : '',
-    answers.aptitude ? 'Aptitude-based' : '',
-    answers.scholarship ? 'Scholarships & aid' : '',
-  ].filter(Boolean)
+  const activeInterestLabels = interests.filter(item => answers[item.key]).map(item => item.short)
 
   return (
     <main className={styles.page}>
@@ -775,15 +564,10 @@ export default function Workspace() {
                 <h2 className={styles.sharedTitle}>
                   {incomingShare.invalid
                     ? "This share link can't be opened"
-                    : `${incomingShare.ids.length} ${
-                        incomingShare.ids.length === 1 ? 'university' : 'universities'
-                      } shared`}
+                    : `${incomingShare.ids.length} ${ incomingShare.ids.length === 1 ? 'university' : 'universities' } shared`}
                 </h2>
                 {incomingShare.invalid ? (
-                  <p className={styles.sharedCopy}>
-                    It may be incomplete, tampered with, or contain no universities
-                    available in this version.
-                  </p>
+                  <p className={styles.sharedCopy}>It may be incomplete, tampered with, or contain no universities available in this version.</p>
                 ) : (
                   <>
                     <p className={styles.sharedCopy}>
@@ -792,8 +576,7 @@ export default function Workspace() {
                       selected schools on this device.
                     </p>
                     <div className={styles.chips}>
-                      {universities
-                        .filter((uni) => incomingShare.ids.includes(uni.id))
+                      {universities.filter((uni) => incomingShare.ids.includes(uni.id))
                         .map((uni) => (
                           <span key={uni.id} className={styles.chip}>
                             <strong>{uni.id}</strong>
@@ -807,34 +590,20 @@ export default function Workspace() {
             </div>
             <div className={styles.sharedActions}>
               {!incomingShare.invalid && (
-                <button
-                  type="button"
-                  className={`${styles.btn} ${styles.btnLime}`}
-                  onClick={cloneShared}
-                >
+                <button type="button" className={`${styles.btn} ${styles.btnLime}`} onClick={cloneShared}>
                   <Check size={17} aria-hidden="true" />
                   Clone these schools
                 </button>
               )}
-              <button type="button" className={styles.btn} onClick={dismissShared}>
-                {incomingShare.invalid ? 'Dismiss' : 'Not now'}
-              </button>
+              <button type="button" className={styles.btn} onClick={dismissShared}>{incomingShare.invalid ? 'Dismiss' : 'Not now'}</button>
             </div>
           </section>
         )}
 
         {notice && (
           <div className={`${styles.notice} ${styles.noticeInfo}`} role="status">
-            <span className={styles.noticeCopy}>
-              <CheckCircle2 size={18} aria-hidden="true" />
-              <span>{notice}</span>
-            </span>
-            <button
-              type="button"
-              className={styles.iconButton}
-              onClick={() => setNotice('')}
-              aria-label="Dismiss message"
-            >
+            <span className={styles.noticeCopy}><CheckCircle2 size={18} aria-hidden="true" /><span>{notice}</span></span>
+            <button type="button" className={styles.iconButton} onClick={() => setNotice('')} aria-label="Dismiss message">
               <X size={16} aria-hidden="true" />
             </button>
           </div>
@@ -842,10 +611,7 @@ export default function Workspace() {
 
         {storageError && (
           <div className={`${styles.notice} ${styles.noticeWarn}`} role="alert">
-            <span className={styles.noticeCopy}>
-              <AlertTriangle size={18} aria-hidden="true" />
-              <span>{storageError}</span>
-            </span>
+            <span className={styles.noticeCopy}><AlertTriangle size={18} aria-hidden="true" /><span>{storageError}</span></span>
           </div>
         )}
 
@@ -853,11 +619,7 @@ export default function Workspace() {
           <>
             <header className={styles.onboardHead}>
               <p className={styles.kicker}>Guided plan · Step {plan.step + 1} of 2</p>
-              <h1 className={styles.title}>
-                {plan.step === 0
-                  ? 'Start with your NS timeline.'
-                  : 'Shape your university shortlist.'}
-              </h1>
+              <h1 className={styles.title}>{plan.step === 0 ? 'Start with your NS timeline.' : 'Shape your university shortlist.'}</h1>
               <p className={styles.lede}>
                 {plan.step === 0
                   ? 'Two short steps. New plans are saved automatically on this device — no account needed.'
@@ -875,25 +637,13 @@ export default function Workspace() {
                 noValidate
               >
                 <div className={styles.stepper}>
-                  <span
-                    className={`${styles.stepItem} ${
-                      plan.step === 0 ? styles.stepActive : styles.stepDone
-                    }`}
-                  >
-                    <span className={styles.stepNumber} aria-hidden="true">
-                      {plan.step === 0 ? '1' : <Check size={14} />}
-                    </span>
+                  <span className={`${styles.stepItem} ${ plan.step === 0 ? styles.stepActive : styles.stepDone }`}>
+                    <span className={styles.stepNumber} aria-hidden="true">{plan.step === 0 ? '1' : <Check size={14} />}</span>
                     <span>About you</span>
                   </span>
                   <span className={styles.stepLine} aria-hidden="true" />
-                  <span
-                    className={`${styles.stepItem} ${
-                      plan.step === 1 ? styles.stepActive : ''
-                    }`}
-                  >
-                    <span className={styles.stepNumber} aria-hidden="true">
-                      2
-                    </span>
+                  <span className={`${styles.stepItem} ${ plan.step === 1 ? styles.stepActive : '' }`}>
+                    <span className={styles.stepNumber} aria-hidden="true">2</span>
                     <span>Shortlist &amp; interests</span>
                   </span>
                 </div>
@@ -902,23 +652,11 @@ export default function Workspace() {
                   <>
                     <div className={styles.fieldGrid}>
                       <div className={styles.field}>
-                        <label className={styles.label} htmlFor="qualification">
-                          Qualification
-                        </label>
-                        <select
-                          id="qualification"
-                          className={styles.control}
-                          value={answers.qualification}
-                          onChange={(event) =>
-                            updateAnswers({
-                              qualification: event.target.value as Qualification,
-                            })
-                          }
-                        >
-                          {QUALIFICATIONS.map((qualification) => (
-                            <option key={qualification} value={qualification}>
-                              {qualification==='A-Level'?'Singapore A-Level':qualification}
-                            </option>
+                        <label className={styles.label} htmlFor="qualification">Qualification</label>
+                        <select id="qualification" className={styles.control} value={answers.qualification}
+                          onChange={(event) => updateAnswers({ qualification: event.target.value as Qualification }) }>
+                          {qualificationSchema.options.map((qualification) => (
+                            <option key={qualification} value={qualification}>{qualification==='A-Level'?'Singapore A-Level':qualification}</option>
                           ))}
                         </select>
                         {answers.qualification !== 'Polytechnic Diploma' && (
@@ -929,57 +667,28 @@ export default function Workspace() {
                       </div>
 
                       <div className={styles.field}>
-                        <label className={styles.label} htmlFor="gradYear">
-                          Graduation year
-                        </label>
-                        <select
-                          id="gradYear"
-                          className={styles.control}
-                          value={answers.gradYear}
-                          onChange={(event) =>
-                            updateAnswers({ gradYear: Number(event.target.value) })
-                          }
-                        >
+                        <label className={styles.label} htmlFor="gradYear">Graduation year</label>
+                        <select id="gradYear" className={styles.control} value={answers.gradYear}
+                          onChange={(event) => updateAnswers({ gradYear: Number(event.target.value) }) }>
                           {gradYearOptions.map((year) => (
-                            <option key={year} value={year}>
-                              {year}
-                            </option>
+                            <option key={year} value={year}>{year}</option>
                           ))}
                         </select>
                       </div>
 
-                      <fieldset
-                        className={`${styles.field} ${styles.fieldFull} ${styles.fieldset}`}
-                      >
+                      <fieldset className={`${styles.field} ${styles.fieldFull} ${styles.fieldset}`}>
                         <legend className={styles.label}>NS status</legend>
                         <div className={styles.segmented}>
                           {STATUS_OPTIONS.map((option) => (
-                            <label
-                              key={option.value}
-                              className={`${styles.segment} ${
-                                answers.nsStatus === option.value
-                                  ? styles.segmentActive
-                                  : ''
-                              }`}
-                            >
-                              <input
-                                className={styles.radio}
-                                type="radio"
-                                name="nsStatus"
-                                value={option.value}
-                                checked={answers.nsStatus === option.value}
-                                onChange={() =>
-                                  updateAnswers({ nsStatus: option.value })
-                                }
-                              />
+                            <label key={option.value}
+                              className={`${styles.segment} ${ answers.nsStatus === option.value ? styles.segmentActive : '' }`}>
+                              <input className={styles.radio} type="radio" name="nsStatus" value={option.value}
+                                checked={answers.nsStatus === option.value} onChange={() => updateAnswers({ nsStatus: option.value }) } />
                               <span>{option.label}</span>
                             </label>
                           ))}
                         </div>
-                        <p className={styles.help}>
-                          Choose where you are now. You can change this whenever your
-                          NS timeline changes.
-                        </p>
+                        <p className={styles.help}>Choose where you are now. You can change this whenever your NS timeline changes.</p>
                       </fieldset>
 
                       {answers.nsStatus !== 'Completed' && (
@@ -988,25 +697,12 @@ export default function Workspace() {
                             Enlistment date{' '}
                             <span className={styles.optional}>Optional</span>
                           </label>
-                          <input
-                            id="enlistment"
-                            className={styles.control}
-                            type="date"
-                            value={answers.enlistment}
-                            onChange={(event) =>
-                              updateAnswers({ enlistment: event.target.value })
-                            }
+                          <input id="enlistment" className={styles.control} type="date" value={answers.enlistment}
+                            onChange={(event) => updateAnswers({ enlistment: event.target.value }) }
                             aria-invalid={enlistmentError ? true : undefined}
-                            aria-describedby={
-                              enlistmentError ? 'enlistment-error' : undefined
-                            }
-                          />
+                            aria-describedby={ enlistmentError ? 'enlistment-error' : undefined } />
                           {enlistmentError && (
-                            <p
-                              id="enlistment-error"
-                              className={styles.errorText}
-                              role="alert"
-                            >
+                            <p id="enlistment-error" className={styles.errorText} role="alert">
                               <AlertTriangle size={14} aria-hidden="true" />
                               <span>{enlistmentError}</span>
                             </p>
@@ -1014,32 +710,13 @@ export default function Workspace() {
                         </div>
                       )}
 
-                      <div
-                        className={`${styles.field} ${
-                          answers.nsStatus === 'Completed' ? styles.fieldFull : ''
-                        }`}
-                      >
-                        <label className={styles.label} htmlFor="ord">
-                          ORD date
-                        </label>
-                        <input
-                          id="ord"
-                          className={styles.control}
-                          type="date"
-                          value={answers.ord}
-                          disabled={answers.ordUnknown}
-                          onChange={(event) => handleOrdChange(event.target.value)}
-                          aria-invalid={ordError ? true : undefined}
-                          aria-describedby={ordError ? 'ord-error' : 'ord-help'}
-                        />
+                      <div className={`${styles.field} ${ answers.nsStatus === 'Completed' ? styles.fieldFull : '' }`}>
+                        <label className={styles.label} htmlFor="ord">ORD date</label>
+                        <input id="ord" className={styles.control} type="date" value={answers.ord} disabled={answers.ordUnknown}
+                          onChange={(event) => handleOrdChange(event.target.value)} aria-invalid={ordError ? true : undefined}
+                          aria-describedby={ordError ? 'ord-error' : 'ord-help'} />
                         <label className={styles.inlineCheck}>
-                          <input
-                            type="checkbox"
-                            checked={answers.ordUnknown}
-                            onChange={(event) =>
-                              handleUnknownChange(event.target.checked)
-                            }
-                          />
+                          <input type="checkbox" checked={answers.ordUnknown} onChange={(event) => handleUnknownChange(event.target.checked) } />
                           <span>{ordUnknownLabel}</span>
                         </label>
                         {ordError ? (
@@ -1058,10 +735,7 @@ export default function Workspace() {
 
                     <p className={styles.formNote}>
                       <ShieldCheck size={16} aria-hidden="true" />
-                      <span>
-                        Your answers stay in this browser. They are never sent to a
-                        server and are not included in share links.
-                      </span>
+                      <span>Your answers stay in this browser. They are never sent to a server and are not included in share links.</span>
                     </p>
                   </>
                 ) : (
@@ -1071,48 +745,24 @@ export default function Workspace() {
                       <div className={styles.fieldsetBar}>
                         <span className={styles.help}>Choose at least one.</span>
                         <div className={styles.miniActions}>
-                          <button
-                            type="button"
-                            className={styles.linkBtn}
-                            onClick={() =>
-                              updateAnswers({ schools: [...ALL_SCHOOL_IDS] })
-                            }
-                            disabled={answers.schools.length === ALL_SCHOOL_IDS.length}
-                          >
+                          <button type="button" className={styles.linkBtn} onClick={() => updateAnswers({ schools: [...ALL_SCHOOL_IDS] }) }
+                            disabled={answers.schools.length === ALL_SCHOOL_IDS.length}>
                             Select all
                           </button>
-                          <span className={styles.miniDivider} aria-hidden="true">
-                            ·
-                          </span>
-                          <button
-                            type="button"
-                            className={styles.linkBtn}
-                            onClick={() => updateAnswers({ schools: [] })}
-                            disabled={answers.schools.length === 0}
-                          >
+                          <span className={styles.miniDivider} aria-hidden="true">·</span>
+                          <button type="button" className={styles.linkBtn} onClick={() => updateAnswers({ schools: [] })}
+                            disabled={answers.schools.length === 0}>
                             Clear
                           </button>
-                          <span className={styles.countBadge}>
-                            {answers.schools.length} selected
-                          </span>
+                          <span className={styles.countBadge}>{answers.schools.length} selected</span>
                         </div>
                       </div>
                       <div className={styles.schoolGrid}>
                         {universities.map((uni) => {
                           const checked = answers.schools.includes(uni.id)
                           return (
-                            <label
-                              key={uni.id}
-                              className={`${styles.schoolRow} ${
-                                checked ? styles.schoolRowActive : ''
-                              }`}
-                            >
-                              <input
-                                className={styles.checkInput}
-                                type="checkbox"
-                                checked={checked}
-                                onChange={() => toggleSchool(uni.id)}
-                              />
+                            <label key={uni.id} className={`${styles.schoolRow} ${ checked ? styles.schoolRowActive : '' }`}>
+                              <input className={styles.checkInput} type="checkbox" checked={checked} onChange={() => toggleSchool(uni.id)} />
                               <span className={styles.schoolCopy}>
                                 <span className={styles.schoolId}>{uni.id}</span>
                                 <span className={styles.schoolName}>{uni.name}</span>
@@ -1135,39 +785,18 @@ export default function Workspace() {
                           Interested study fields{' '}
                           <span className={styles.optional}>Optional</span>
                         </label>
-                        <input
-                          id="fields"
-                          className={styles.control}
-                          type="text"
-                          maxLength={160}
-                          placeholder="e.g. Engineering, Business, Computing"
-                          value={answers.fields}
-                          onChange={(event) =>
-                            updateAnswers({ fields: event.target.value })
-                          }
-                        />
-                        <p className={styles.help}>
-                          A quick note for yourself. Kept on this device and never
-                          shared.
-                        </p>
+                        <input id="fields" className={styles.control} type="text" maxLength={160}
+                          placeholder="e.g. Engineering, Business, Computing" value={answers.fields}
+                          onChange={(event) => updateAnswers({ fields: event.target.value }) } />
+                        <p className={styles.help}>A quick note for yourself. Kept on this device and never shared.</p>
                       </div>
 
                       <div className={styles.field}>
-                        <label className={styles.label} htmlFor="intakeYear">
-                          Preferred intake year
-                        </label>
-                        <select
-                          id="intakeYear"
-                          className={styles.control}
-                          value={answers.intakeYear}
-                          onChange={(event) =>
-                            updateAnswers({ intakeYear: Number(event.target.value) })
-                          }
-                        >
+                        <label className={styles.label} htmlFor="intakeYear">Preferred intake year</label>
+                        <select id="intakeYear" className={styles.control} value={answers.intakeYear}
+                          onChange={(event) => updateAnswers({ intakeYear: Number(event.target.value) }) }>
                           {intakeYearOptions.map((year) => (
-                            <option key={year} value={year}>
-                              {year} · AY{academicYear(year)}
-                            </option>
+                            <option key={year} value={year}>{year} · AY{academicYear(year)}</option>
                           ))}
                         </select>
                         <p className={styles.help}>
@@ -1177,96 +806,27 @@ export default function Workspace() {
                       </div>
 
                       <fieldset className={`${styles.fieldset} ${styles.fieldFull}`}>
-                        <legend className={styles.label}>
-                          Also keep in view{' '}
-                          <span className={styles.optional}>Optional</span>
-                        </legend>
+                        <legend className={styles.label}>Also keep in view{' '}<span className={styles.optional}>Optional</span></legend>
                         <div className={styles.toggleGrid}>
-                          <label
-                            className={`${styles.checkRow} ${
-                              answers.early ? styles.checkRowActive : ''
-                            }`}
-                          >
-                            <input
-                              className={styles.checkInput}
-                              type="checkbox"
-                              checked={answers.early}
-                              onChange={(event) =>
-                                updateAnswers({ early: event.target.checked })
-                              }
-                            />
-                            <span className={styles.checkCopy}>
-                              <span className={styles.checkTitle}>Early admissions</span>
-                              <span className={styles.checkHelp}>
-                                Early rounds or opening windows where a university
-                                offers them.
+                          {interests.map(({ key, title, help }) => (
+                            <label key={key} className={`${styles.checkRow} ${answers[key] ? styles.checkRowActive : ''}`}>
+                              <input className={styles.checkInput} type="checkbox" checked={answers[key]}
+                                onChange={event => updateAnswers({ [key]: event.target.checked })} />
+                              <span className={styles.checkCopy}>
+                                <span className={styles.checkTitle}>{title}</span>
+                                <span className={styles.checkHelp}>{help}</span>
                               </span>
-                            </span>
-                          </label>
-                          <label
-                            className={`${styles.checkRow} ${
-                              answers.aptitude ? styles.checkRowActive : ''
-                            }`}
-                          >
-                            <input
-                              className={styles.checkInput}
-                              type="checkbox"
-                              checked={answers.aptitude}
-                              onChange={(event) =>
-                                updateAnswers({ aptitude: event.target.checked })
-                              }
-                            />
-                            <span className={styles.checkCopy}>
-                              <span className={styles.checkTitle}>
-                                Aptitude-based admissions (ABA)
-                              </span>
-                              <span className={styles.checkHelp}>
-                                Portfolios, interviews or tests where a university
-                                offers them.
-                              </span>
-                            </span>
-                          </label>
-                          <label
-                            className={`${styles.checkRow} ${
-                              answers.scholarship ? styles.checkRowActive : ''
-                            }`}
-                          >
-                            <input
-                              className={styles.checkInput}
-                              type="checkbox"
-                              checked={answers.scholarship}
-                              onChange={(event) =>
-                                updateAnswers({ scholarship: event.target.checked })
-                              }
-                            />
-                            <span className={styles.checkCopy}>
-                              <span className={styles.checkTitle}>
-                                Scholarships &amp; financial aid
-                              </span>
-                              <span className={styles.checkHelp}>
-                                Scholarship and aid deadlines relevant to you.
-                              </span>
-                            </span>
-                          </label>
+                            </label>
+                          ))}
                         </div>
                       </fieldset>
 
                       {answers.qualification==='Polytechnic Diploma' && (<div className={`${styles.field} ${styles.fieldFull}`}>
-                        <label className={styles.label} htmlFor="gpaBand">
-                          GPA band <span className={styles.optional}>Optional</span>
-                        </label>
-                        <select
-                          id="gpaBand"
-                          className={styles.control}
-                          value={answers.gpaBand}
-                          onChange={(event) =>
-                            updateAnswers({ gpaBand: event.target.value as GpaBand })
-                          }
-                        >
+                        <label className={styles.label} htmlFor="gpaBand">GPA band <span className={styles.optional}>Optional</span></label>
+                        <select id="gpaBand" className={styles.control} value={answers.gpaBand}
+                          onChange={(event) => updateAnswers({ gpaBand: event.target.value as GpaBand }) }>
                           {GPA_OPTIONS.map((option) => (
-                            <option key={option.value} value={option.value}>
-                              {option.label}
-                            </option>
+                            <option key={option.value} value={option.value}>{option.label}</option>
                           ))}
                         </select>
                         <p className={styles.help}>
@@ -1281,32 +841,16 @@ export default function Workspace() {
                 <div className={styles.formActions}>
                   <div className={styles.actionLeft}>
                     {plan.step === 1 && (
-                      <button
-                        type="button"
-                        className={styles.btn}
-                        onClick={() =>
-                          setPlan((prev) => ({ ...prev, step: 0 }))
-                        }
-                      >
+                      <button type="button" className={styles.btn} onClick={() => setPlan((prev) => ({ ...prev, step: 0 })) }>
                         <ArrowLeft size={17} aria-hidden="true" />
                         Back
                       </button>
                     )}
                     {plan.onboarded && (
-                      <button
-                        type="button"
-                        className={styles.linkBtn}
-                        onClick={cancelEditing}
-                      >
-                        Back to my plan
-                      </button>
+                      <button type="button" className={styles.linkBtn} onClick={cancelEditing}>Back to my plan</button>
                     )}
                   </div>
-                  <button
-                    type="submit"
-                    className={`${styles.btn} ${styles.btnPrimary}`}
-                    disabled={stepInvalid}
-                  >
+                  <button type="submit" className={`${styles.btn} ${styles.btnPrimary}`} disabled={stepInvalid}>
                     {plan.step === 0 ? (
                       <>
                         Continue
@@ -1327,67 +871,30 @@ export default function Workspace() {
                 {daysToOrd === null ? (
                   <>
                     <p className={styles.previewCountdown}>ORD date unknown</p>
-                    <p className={styles.previewLead}>
-                      We&apos;ll keep timing flexible and won&apos;t guess dates for
-                      you.
-                    </p>
+                    <p className={styles.previewLead}>We&apos;ll keep timing flexible and won&apos;t guess dates for you.</p>
                   </>
                 ) : (
                   <>
                     <p className={styles.previewCountdown}>{countdownText}</p>
-                    <p className={styles.previewLead}>
-                      {effectiveOrd ? displayDate(effectiveOrd) : ''}
-                      {daysToOrd < 0 ? ' · ORD has passed' : ''}
-                    </p>
+                    <p className={styles.previewLead}>{effectiveOrd ? displayDate(effectiveOrd) : ''}{daysToOrd < 0 ? ' · ORD has passed' : ''}</p>
                   </>
                 )}
 
                 <ol className={styles.previewRoute}>
-                  <li className={`${styles.routeStop} ${styles.routeStopDone}`}>
-                    <span className={styles.routeDot} aria-hidden="true" />
-                    <p className={styles.routeLabel}>Applications</p>
-                    <p className={styles.routeValue}>
-                      Apply for AY2027/28
-                    </p>
-                    <p className={styles.routeNote}>
-                      Application windows open at different times for each university.
-                    </p>
-                  </li>
-                  <li
-                    className={`${styles.routeStop} ${
-                      effectiveStatus === 'Completed' ? styles.routeStopDone : ''
-                    }`}
-                  >
-                    <span className={styles.routeDot} aria-hidden="true" />
-                    <p className={styles.routeLabel}>National Service</p>
-                    <p className={styles.routeValue}>
-                      {STATUS_PREVIEW[effectiveStatus]}
-                    </p>
-                    <p className={styles.routeNote}>{ordRouteNote}</p>
-                  </li>
-                  <li className={styles.routeStop}>
-                    <span className={styles.routeDot} aria-hidden="true" />
-                    <p className={styles.routeLabel}>Matriculation</p>
-                    <p className={styles.routeValue}>
-                      Target intake {answers.intakeYear}
-                    </p>
-                    <p className={styles.routeNote}>
-                      Final matriculation depends on each university&apos;s published
-                      dates and NS requirements.
-                    </p>
-                  </li>
+                  <RouteStop done label="Applications" value="Apply for AY2027/28"
+                    note="Application windows open at different times for each university." />
+                  <RouteStop done={effectiveStatus === 'Completed'} label="National Service" value={STATUS_PREVIEW[effectiveStatus]}
+                    note={ordRouteNote} />
+                  <RouteStop label="Matriculation" value={`Target intake ${answers.intakeYear}`}
+                    note="Final matriculation depends on each university's published dates and NS requirements." />
                 </ol>
 
                 <hr className={styles.previewDivider} />
-                <p className={styles.routeLabel}>
-                  Shortlist · {selectedSchools.length} of {universities.length}
-                </p>
+                <p className={styles.routeLabel}>Shortlist · {selectedSchools.length} of {universities.length}</p>
                 {selectedSchools.length > 0 ? (
                   <div className={styles.previewChips}>
                     {selectedSchools.map((uni) => (
-                      <span key={uni.id} className={styles.previewChip}>
-                        {uni.id}
-                      </span>
+                      <span key={uni.id} className={styles.previewChip}>{uni.id}</span>
                     ))}
                   </div>
                 ) : (
@@ -1398,22 +905,15 @@ export default function Workspace() {
                   <>
                     <hr className={styles.previewDivider} />
                     {answers.fields.trim() && (
-                      <p className={styles.routeNote}>
-                        Fields: {answers.fields.trim()}
-                      </p>
+                      <p className={styles.routeNote}>Fields: {answers.fields.trim()}</p>
                     )}
                     {activeInterestLabels.length > 0 && (
-                      <p className={styles.routeNote}>
-                        Tracking: {activeInterestLabels.join(' · ')}
-                      </p>
+                      <p className={styles.routeNote}>Tracking: {activeInterestLabels.join(' · ')}</p>
                     )}
                   </>
                 )}
 
-                <p className={styles.previewFine}>
-                  Preview only. Always check official university pages before acting
-                  on a date.
-                </p>
+                <p className={styles.previewFine}>Preview only. Always check official university pages before acting on a date.</p>
               </aside>
             </div>
           </>
@@ -1428,38 +928,22 @@ export default function Workspace() {
                 <div className={styles.metaRow}>
                   <span className={styles.metaChip}>
                     <CalendarDays size={15} aria-hidden="true" />
-                    <span>
-                      ORD <strong>{effectiveOrd ? displayDate(effectiveOrd) : 'Unknown'}</strong>
-                    </span>
+                    <span>ORD <strong>{effectiveOrd ? displayDate(effectiveOrd) : 'Unknown'}</strong></span>
                   </span>
                   <span className={styles.metaChip}>
-                    <span>
-                      NS <strong>{effectiveStatus}</strong>
-                    </span>
+                    <span>NS <strong>{effectiveStatus}</strong></span>
                   </span>
                   <span className={styles.metaChip}>
-                    <span>
-                      Target <strong>{answers.intakeYear}</strong>
-                    </span>
+                    <span>Target <strong>{answers.intakeYear}</strong></span>
                   </span>
                   <span className={styles.metaChip}>
-                    <span>
-                      <strong>{selectedSchools.length}</strong>{' '}
-                      {selectedSchools.length === 1 ? 'university' : 'universities'}
-                    </span>
+                    <span><strong>{selectedSchools.length}</strong>{' '}{selectedSchools.length === 1 ? 'university' : 'universities'}</span>
                   </span>
                 </div>
               </div>
               <div className={styles.shellActions}>
-                <button type="button" className={styles.btn} onClick={startEditing}>
-                  <Pencil size={17} aria-hidden="true" />
-                  Edit answers
-                </button>
-                <button
-                  type="button"
-                  className={`${styles.btn} ${styles.btnPrimary}`}
-                  onClick={() => setTab('share')}
-                >
+                <button type="button" className={styles.btn} onClick={startEditing}><Pencil size={17} aria-hidden="true" />Edit answers</button>
+                <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={() => setTab('share')}>
                   <Share2 size={17} aria-hidden="true" />
                   Share plan
                 </button>
@@ -1467,37 +951,13 @@ export default function Workspace() {
             </header>
 
             <nav className={styles.tabs} aria-label="Workspace sections">
-              <button
-                type="button"
-                className={`${styles.tab} ${
-                  tab === 'overview' ? styles.tabActive : ''
-                }`}
-                aria-current={tab === 'overview' ? 'page' : undefined}
-                onClick={() => setTab('overview')}
-              >
-                <LayoutDashboard size={17} aria-hidden="true" />
-                Overview
-              </button>
-              <button
-                type="button"
-                className={`${styles.tab} ${
-                  tab === 'progress' ? styles.tabActive : ''
-                }`}
-                aria-current={tab === 'progress' ? 'page' : undefined}
-                onClick={() => setTab('progress')}
-              >
-                <ClipboardCheck size={17} aria-hidden="true" />
-                Progress
-              </button>
-              <button
-                type="button"
-                className={`${styles.tab} ${tab === 'share' ? styles.tabActive : ''}`}
-                aria-current={tab === 'share' ? 'page' : undefined}
-                onClick={() => setTab('share')}
-              >
-                <Share2 size={17} aria-hidden="true" />
-                Share &amp; data
-              </button>
+              {tabs.map(({ id, label, icon: Icon }) => (
+                <button key={id} type="button" className={`${styles.tab} ${tab === id ? styles.tabActive : ''}`}
+                  aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)}>
+                  <Icon size={17} aria-hidden="true" />
+                  {label}
+                </button>
+              ))}
             </nav>
 
             <div className={styles.tabPanel}>
@@ -1515,22 +975,12 @@ export default function Workspace() {
                 }}/>}
               {tab === 'overview' && (
                 <Overview key={answers.qualification+selectedKey} fundingFirst={answers.scholarship} tracked={plan.progress.unis}
-                  schools={selectedSchools}
-                  ord={effectiveOrd}
-                  status={effectiveStatus}
-                  today={today}
-                />
+                  schools={selectedSchools} ord={effectiveOrd} status={effectiveStatus} today={today} />
               )}
 
               {tab === 'progress' && (
-                <Progress
-                  key={answers.qualification+selectedKey}
-                  schools={selectedSchools}
-                  value={plan.progress}
-                  onChange={(value) =>
-                    setPlan((prev) => ({ ...prev, progress: value }))
-                  }
-                />
+                <Progress key={answers.qualification+selectedKey} schools={selectedSchools} value={plan.progress}
+                  onChange={(value) => setPlan((prev) => ({ ...prev, progress: value })) } />
               )}
 
               {tab === 'share' && (
@@ -1539,13 +989,9 @@ export default function Workspace() {
                     <div className={styles.cardHead}>
                       <div>
                         <p className={styles.kicker}>Private link</p>
-                        <h2 id="share-heading" className={styles.cardTitle}>
-                          Share your shortlist
-                        </h2>
+                        <h2 id="share-heading" className={styles.cardTitle}>Share your shortlist</h2>
                       </div>
-                      <span className={styles.cardIcon} aria-hidden="true">
-                        <Share2 size={19} />
-                      </span>
+                      <span className={styles.cardIcon} aria-hidden="true"><Share2 size={19} /></span>
                     </div>
                     <p className={styles.cardCopy}>
                       The link contains only the university IDs you picked. It never
@@ -1570,42 +1016,22 @@ export default function Workspace() {
                     {activeShareUrl ? (
                       <>
                         <div className={styles.field}>
-                          <label className={styles.label} htmlFor="share-url">
-                            Your share link
-                          </label>
-                          <input
-                            id="share-url"
-                            className={`${styles.control} ${styles.linkInput}`}
-                            readOnly
-                            value={activeShareUrl}
-                            onFocus={(event) => event.currentTarget.select()}
-                          />
+                          <label className={styles.label} htmlFor="share-url">Your share link</label>
+                          <input id="share-url" className={`${styles.control} ${styles.linkInput}`} readOnly value={activeShareUrl}
+                            onFocus={(event) => event.currentTarget.select()} />
                         </div>
                         <div className={styles.btnRow}>
-                          <button
-                            type="button"
-                            className={`${styles.btn} ${styles.btnPrimary}`}
-                            onClick={() => void handleCopyLink()}
-                          >
+                          <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={() => void handleCopyLink()}>
                             <Copy size={17} aria-hidden="true" />
                             Copy link
                           </button>
                           {canNativeShare && (
-                            <button
-                              type="button"
-                              className={styles.btn}
-                              onClick={() => void handleNativeShare()}
-                            >
+                            <button type="button" className={styles.btn} onClick={() => void handleNativeShare()}>
                               <Share2 size={17} aria-hidden="true" />
                               Share…
                             </button>
                           )}
-                          <a
-                            className={styles.btn}
-                            href={activeShareUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                          >
+                          <a className={styles.btn} href={activeShareUrl} target="_blank" rel="noopener noreferrer">
                             <ExternalLink size={17} aria-hidden="true" />
                             Preview
                           </a>
@@ -1614,18 +1040,11 @@ export default function Workspace() {
                     ) : (
                       <>
                         {shareLink && (
-                          <p className={styles.help}>
-                            Your shortlist changed since that link was made. Create a
-                            fresh link to match it.
-                          </p>
+                          <p className={styles.help}>Your shortlist changed since that link was made. Create a fresh link to match it.</p>
                         )}
                         <div className={styles.btnRow}>
-                          <button
-                            type="button"
-                            className={`${styles.btn} ${styles.btnPrimary}`}
-                            onClick={() => void handleCreateShareLink()}
-                            disabled={selectedSchools.length === 0}
-                          >
+                          <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={() => void handleCreateShareLink()}
+                            disabled={selectedSchools.length === 0}>
                             <Share2 size={17} aria-hidden="true" />
                             {shareLink ? 'Create new link' : 'Create share link'}
                           </button>
@@ -1634,16 +1053,11 @@ export default function Workspace() {
                     )}
 
                     {shareMessage && (
-                      <p className={styles.statusText} role="status">
-                        {shareMessage}
-                      </p>
+                      <p className={styles.statusText} role="status">{shareMessage}</p>
                     )}
                     <p className={styles.finePrint}>
                       <ShieldCheck size={15} aria-hidden="true" />
-                      <span>
-                        Recipients see a shortlist preview and can clone those choices
-                        into their own local plan.
-                      </span>
+                      <span>Recipients see a shortlist preview and can clone those choices into their own local plan.</span>
                     </p>
                   </section>
 
@@ -1652,13 +1066,9 @@ export default function Workspace() {
                       <div className={styles.cardHead}>
                         <div>
                           <p className={styles.kicker}>Local backup</p>
-                          <h2 id="backup-heading" className={styles.cardTitle}>
-                            Keep a copy
-                          </h2>
+                          <h2 id="backup-heading" className={styles.cardTitle}>Keep a copy</h2>
                         </div>
-                        <span className={styles.cardIcon} aria-hidden="true">
-                          <Download size={19} />
-                        </span>
+                        <span className={styles.cardIcon} aria-hidden="true"><Download size={19} /></span>
                       </div>
                       <p className={styles.cardCopy}>
                         Download a versioned JSON backup of your answers and progress,
@@ -1666,55 +1076,32 @@ export default function Workspace() {
                         plan data, so keep them private.
                       </p>
                       <div className={styles.btnRow}>
-                        <button
-                          type="button"
-                          className={`${styles.btn} ${styles.btnPrimary}`}
-                          onClick={handleDownloadBackup}
-                        >
+                        <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={handleDownloadBackup}>
                           <Download size={17} aria-hidden="true" />
                           Download backup
                         </button>
                         <label className={`${styles.btn} ${styles.fileButton}`}>
                           <Upload size={17} aria-hidden="true" />
                           Restore backup
-                          <input
-                            className={styles.srOnly}
-                            type="file"
-                            accept="application/json,.json"
-                            onChange={(event) => void handleRestore(event)}
-                          />
+                          <input className={styles.srOnly} type="file" accept="application/json,.json"
+                            onChange={(event) => void handleRestore(event)} />
                         </label>
                       </div>
                       {restoreError && (
-                        <p className={styles.errorText} role="alert">
-                          <AlertTriangle size={14} aria-hidden="true" />
-                          <span>{restoreError}</span>
-                        </p>
+                        <p className={styles.errorText} role="alert"><AlertTriangle size={14} aria-hidden="true" /><span>{restoreError}</span></p>
                       )}
                       {restoreMessage && (
-                        <p className={styles.statusText} role="status">
-                          {restoreMessage}
-                        </p>
+                        <p className={styles.statusText} role="status">{restoreMessage}</p>
                       )}
                     </section>
 
-                    <section
-                      className={`${styles.card} ${styles.dangerCard}`}
-                      aria-labelledby="reset-heading"
-                    >
+                    <section className={`${styles.card} ${styles.dangerCard}`} aria-labelledby="reset-heading">
                       <div className={styles.cardHead}>
                         <div>
                           <p className={styles.kicker}>Privacy control</p>
-                          <h2 id="reset-heading" className={styles.cardTitle}>
-                            Clear this device
-                          </h2>
+                          <h2 id="reset-heading" className={styles.cardTitle}>Clear this device</h2>
                         </div>
-                        <span
-                          className={`${styles.cardIcon} ${styles.cardIconDanger}`}
-                          aria-hidden="true"
-                        >
-                          <RotateCcw size={19} />
-                        </span>
+                        <span className={`${styles.cardIcon} ${styles.cardIconDanger}`} aria-hidden="true"><RotateCcw size={19} /></span>
                       </div>
                       {!confirmReset ? (
                         <>
@@ -1723,51 +1110,30 @@ export default function Workspace() {
                             cannot be undone unless you downloaded a backup first.
                           </p>
                           <div className={styles.btnRow}>
-                            <button
-                              type="button"
-                              className={`${styles.btn} ${styles.btnDanger}`}
-                              onClick={() => setConfirmReset(true)}
-                            >
+                            <button type="button" className={`${styles.btn} ${styles.btnDanger}`} onClick={() => setConfirmReset(true)}>
                               <RotateCcw size={17} aria-hidden="true" />
                               Reset all local data
                             </button>
                           </div>
                         </>
                       ) : (
-                        <div
-                          className={styles.confirmBox}
-                          role="group"
-                          aria-label="Confirm local data reset"
-                        >
+                        <div className={styles.confirmBox} role="group" aria-label="Confirm local data reset">
                           <p className={styles.cardCopy}>
                             This permanently clears your local plan. Download a backup
                             first if you want to keep it.
                           </p>
                           <div className={styles.btnRow}>
-                            <button
-                              type="button"
-                              className={`${styles.btn} ${styles.btnDanger}`}
-                              onClick={handleReset}
-                            >
+                            <button type="button" className={`${styles.btn} ${styles.btnDanger}`} onClick={handleReset}>
                               <RotateCcw size={17} aria-hidden="true" />
                               Yes, clear everything
                             </button>
-                            <button
-                              type="button"
-                              className={styles.btn}
-                              onClick={() => setConfirmReset(false)}
-                            >
-                              Cancel
-                            </button>
+                            <button type="button" className={styles.btn} onClick={() => setConfirmReset(false)}>Cancel</button>
                           </div>
                         </div>
                       )}
                       <p className={styles.finePrint}>
                         <ShieldCheck size={15} aria-hidden="true" />
-                        <span>
-                          No account, no analytics, no server sync. Share links exclude
-                          ORD, GPA, notes and progress by design.
-                        </span>
+                        <span>No account, no analytics, no server sync. Share links exclude ORD, GPA, notes and progress by design.</span>
                       </p>
                     </section>
                   </div>

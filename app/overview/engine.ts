@@ -5,28 +5,22 @@
 import type { Uni } from '../../lib/types'
 import type { CalendarEvent } from '../../lib/export'
 
+import { diffDays, formatDisplayDate, isValidIsoDate, parseIsoDate } from '../../lib/dates'
+import { safeHttpUrl } from '../../lib/export'
+export { addDaysIso, diffDays, formatDisplayDate, isValidIsoDate, parseIsoDate, shiftMonthsIso } from '../../lib/dates'
+
 export const NS_STATUSES = ['Serving', 'Awaiting', 'Completed'] as const
 export type NSStatus = (typeof NS_STATUSES)[number]
 
-export const RECOMMENDATION_STATES = [
-  'APPLY_NOW',
-  'APPLY_AND_RESERVE',
-  'PREPARE_FOR_NEXT_CYCLE',
-  'WAIT_FOR_NEXT_CYCLE',
-  'CONFIRM_WITH_UNIVERSITY',
-  'INSUFFICIENT_INFORMATION',
-] as const
+export const RECOMMENDATION_STATES = ['APPLY_NOW', 'APPLY_AND_RESERVE', 'PREPARE_FOR_NEXT_CYCLE', 'WAIT_FOR_NEXT_CYCLE',
+  'CONFIRM_WITH_UNIVERSITY', 'INSUFFICIENT_INFORMATION'] as const
 export type RecommendationState = (typeof RECOMMENDATION_STATES)[number]
 
 export type WindowState = 'open' | 'upcoming' | 'closed' | 'unknown'
 export type Severity = 'critical' | 'important' | 'advisory' | 'info'
 export type MatriculationTiming = 'before-report' | 'same-day' | 'after-report' | 'unknown'
 
-export type OverviewInput = {
-  ord: string
-  status: string
-  today: string
-}
+export type OverviewInput = { ord: string; status: string; today: string }
 
 export type Warning = {
   id: string
@@ -58,19 +52,8 @@ export type Recommendation = {
   matriculation: MatriculationTiming
 }
 
-export type EvidenceFact = {
-  label: string
-  text: string
-  source: number
-  url?: string
-}
-
-export type EvidenceSource = {
-  title: string
-  url: string
-  checked: string
-  evidence: string
-}
+export type EvidenceFact = Uni['facts'][number] & { url?: string }
+export type EvidenceSource = Uni['sources'][number]
 
 export type OrdCountdown = {
   label: string
@@ -78,12 +61,7 @@ export type OrdCountdown = {
   phase: 'until' | 'today' | 'passed' | 'completed' | 'awaiting' | 'unknown'
 }
 
-export type NextDeadline = {
-  schoolId: string
-  schoolName: string
-  date: string
-  days: number | null
-}
+export type NextDeadline = { schoolId: string; schoolName: string; date: string; days: number | null }
 
 export type TimelineBar = {
   key: string
@@ -142,27 +120,7 @@ export type Simulation = {
   summary: string
 }
 
-export type OverviewModel = {
-  today: string
-  todayValid: boolean
-  ord: string
-  ordValid: boolean
-  status: string
-  nsStatus: NSStatus | null
-  daysToOrd: number | null
-  ordCountdown: OrdCountdown
-  recommendations: Recommendation[]
-  warnings: Warning[]
-  events: CalendarEvent[]
-  timeline: TimelineYear[]
-  top: Recommendation | null
-  nextDeadline: NextDeadline | null
-  counts: Record<RecommendationState, number>
-}
-
-const DAY_MS = 86_400_000
-const ISO_RE = /^(\d{4})-(\d{2})-(\d{2})$/
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+export type OverviewModel = ReturnType<typeof buildOverview>
 
 const STATE_LABELS: Record<RecommendationState, string> = {
   APPLY_NOW: 'Apply now',
@@ -182,79 +140,9 @@ const STATE_PRIORITY: Record<RecommendationState, number> = {
   WAIT_FOR_NEXT_CYCLE: 5,
 }
 
-const SEVERITY_RANK: Record<Severity, number> = {
-  critical: 4,
-  important: 3,
-  advisory: 2,
-  info: 1,
-}
+const SEVERITY_RANK: Record<Severity, number> = { critical: 4, important: 3, advisory: 2, info: 1 }
 
-const NS_FACT_RE =
-  /national service|\bns\b|nsmen|\bord\b|reserv|matriculat|disruption|defer|enlist|reporting|returning|full[- ]time ns/i
-
-export function isValidIsoDate(value: unknown): value is string {
-  return typeof value === 'string' && parseIsoDate(value) !== null
-}
-
-/** Strict YYYY-MM-DD to UTC midnight milliseconds, or null. */
-export function parseIsoDate(value: unknown): number | null {
-  if (typeof value !== 'string') return null
-  const match = ISO_RE.exec(value)
-  if (!match) return null
-  const year = Number(match[1])
-  const month = Number(match[2])
-  const day = Number(match[3])
-  if (year < 1000 || year > 9999 || month < 1 || month > 12 || day < 1 || day > 31) return null
-  const ms = Date.UTC(year, month - 1, day)
-  const date = new Date(ms)
-  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
-    return null
-  }
-  return ms
-}
-
-function isoFromMs(ms: number): string {
-  const date = new Date(ms)
-  const y = String(date.getUTCFullYear()).padStart(4, '0')
-  const m = String(date.getUTCMonth() + 1).padStart(2, '0')
-  const d = String(date.getUTCDate()).padStart(2, '0')
-  return `${y}-${m}-${d}`
-}
-
-/** Whole calendar days from `from` to `to` (positive when `to` is later). */
-export function diffDays(from: string, to: string): number | null {
-  const a = parseIsoDate(from)
-  const b = parseIsoDate(to)
-  if (a === null || b === null) return null
-  return Math.round((b - a) / DAY_MS)
-}
-
-export function addDaysIso(date: string, days: number): string | null {
-  const ms = parseIsoDate(date)
-  if (ms === null || !Number.isFinite(days)) return null
-  return isoFromMs(ms + Math.trunc(days) * DAY_MS)
-}
-
-/** Add calendar months, clamping to the last day of the target month. */
-export function shiftMonthsIso(date: string, months: number): string | null {
-  const ms = parseIsoDate(date)
-  if (ms === null || !Number.isFinite(months)) return null
-  const d = new Date(ms)
-  const totalMonths = d.getUTCFullYear() * 12 + d.getUTCMonth() + Math.trunc(months)
-  const year = Math.floor(totalMonths / 12)
-  const month = ((totalMonths % 12) + 12) % 12
-  if (year < 1000 || year > 9999) return null
-  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
-  const day = Math.min(d.getUTCDate(), lastDay)
-  return isoFromMs(Date.UTC(year, month, day))
-}
-
-export function formatDisplayDate(date: string | null | undefined): string {
-  const ms = parseIsoDate(date)
-  if (ms === null) return 'Not published'
-  const d = new Date(ms)
-  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`
-}
+const NS_FACT_RE = /national service|\bns\b|nsmen|\bord\b|reserv|matriculat|disruption|defer|enlist|reporting|returning|full[- ]time ns/i
 
 export function formatDateRange(start: string | null | undefined, end: string | null | undefined): string {
   if (isValidIsoDate(start) && isValidIsoDate(end)) {
@@ -266,13 +154,7 @@ export function formatDateRange(start: string | null | undefined, end: string | 
 }
 
 export function isSafeHttpUrl(value: unknown): value is string {
-  if (typeof value !== 'string' || value.trim() === '') return false
-  try {
-    const url = new URL(value)
-    return url.protocol === 'http:' || url.protocol === 'https:'
-  } catch {
-    return false
-  }
+  return safeHttpUrl(value) !== null
 }
 
 export function toNsStatus(value: unknown): NSStatus | null {
@@ -313,19 +195,7 @@ export function getEvidence(school: Uni): EvidenceSource[] {
 }
 
 export function getNsFacts(school: Uni): EvidenceFact[] {
-  if (!school || !Array.isArray(school.facts)) return []
-  const out: EvidenceFact[] = []
-  for (const fact of school.facts) {
-    if (!fact || typeof fact.label !== 'string' || typeof fact.text !== 'string') continue
-    if (!NS_FACT_RE.test(fact.label) && !NS_FACT_RE.test(fact.text)) continue
-    out.push({
-      label: fact.label,
-      text: fact.text,
-      source: fact.source,
-      url: getSourceUrl(school, fact.source),
-    })
-  }
-  return out
+  return getAllFacts(school).filter(fact => NS_FACT_RE.test(fact.label) || NS_FACT_RE.test(fact.text))
 }
 
 export function getAllFacts(school: Uni): EvidenceFact[] {
@@ -333,12 +203,7 @@ export function getAllFacts(school: Uni): EvidenceFact[] {
   const out: EvidenceFact[] = []
   for (const fact of school.facts) {
     if (!fact || typeof fact.label !== 'string' || typeof fact.text !== 'string') continue
-    out.push({
-      label: fact.label,
-      text: fact.text,
-      source: fact.source,
-      url: getSourceUrl(school, fact.source),
-    })
+    out.push({ label: fact.label, text: fact.text, source: fact.source, url: getSourceUrl(school, fact.source) })
   }
   return out
 }
@@ -362,23 +227,6 @@ function schoolId(school: Uni): string {
   return typeof school?.id === 'string' && school.id.trim() !== '' ? school.id : 'UNI'
 }
 
-function makeInsufficient(
-  school: Uni,
-  reasoning: string,
-  nextAction: string,
-  base: Pick<Recommendation, 'window' | 'open' | 'close' | 'report' | 'ord' | 'daysToOpen' | 'daysToClose' | 'gapToReport' | 'matriculation'>,
-): Recommendation {
-  return {
-    schoolId: schoolId(school),
-    schoolName: schoolName(school),
-    state: 'INSUFFICIENT_INFORMATION',
-    label: STATE_LABELS.INSUFFICIENT_INFORMATION,
-    reasoning,
-    nextAction,
-    ...base,
-  }
-}
-
 /**
  * Deterministic, evidence-honest recommendation for one university.
  * Never promises admission, a reserved place or a future intake.
@@ -397,52 +245,41 @@ export function recommendForSchool(school: Uni, input: OverviewInput): Recommend
   const daysToClose = todayValid && close ? diffDays(input.today, close) : null
   const gapToReport = ord && report ? diffDays(ord, report) : null
   const name = schoolName(school)
-  const base = {
-    schoolId: schoolId(school),
-    schoolName: name,
-    window,
-    open,
-    close,
-    report,
-    ord,
-    daysToOpen,
-    daysToClose,
-    gapToReport,
-    matriculation: 'unknown' as MatriculationTiming,
+
+  function recommend(state: RecommendationState, reasoning: string, nextAction: string,
+    matriculation: MatriculationTiming = 'unknown'): Recommendation {
+    return {
+      schoolId: schoolId(school), schoolName: name, state, label: STATE_LABELS[state], reasoning, nextAction,
+      window, open, close, report, ord, daysToOpen, daysToClose, gapToReport, matriculation,
+    }
   }
 
   if (!todayValid) {
-    return makeInsufficient(
-      school,
+    return recommend('INSUFFICIENT_INFORMATION',
       "Today's date is missing or invalid, so application windows and countdowns cannot be placed.",
       'Reload the page with a valid date before acting on this plan.',
-      base,
     )
   }
 
   if (!school.open && close && school.resultsRelease) {
-    const expired=window==='closed'
-    const state=expired?'WAIT_FOR_NEXT_CYCLE':'CONFIRM_WITH_UNIVERSITY'
-    return {...base,state,label:STATE_LABELS[state],
-      reasoning:expired?`The application deadline was ${formatDisplayDate(close)}.`:
-        `Opening depends on Singapore A-Level results release. The published deadline is ${formatDisplayDate(close)}.`,
-      nextAction:expired?'Check the next cycle with admissions.':`Check the ${school.id} application portal on results day and confirm the closing time.`}
+    if (window === 'closed') return recommend('WAIT_FOR_NEXT_CYCLE',
+      `The application deadline was ${formatDisplayDate(close)}.`,
+      'Check the next cycle with admissions.')
+    return recommend('CONFIRM_WITH_UNIVERSITY',
+      `Opening depends on Singapore A-Level results release. The published deadline is ${formatDisplayDate(close)}.`,
+      `Check the ${school.id} application portal on results day and confirm the closing time.`)
   }
   if (!openValid || !closeValid || window === 'unknown') {
-    return makeInsufficient(
-      school,
+    return recommend('INSUFFICIENT_INFORMATION',
       `${name}'s application window dates are missing or not yet verified, so no deadline or next step can be confirmed.`,
       'Check the official admissions page and add verified application dates.',
-      base,
     )
   }
 
   if (!nsStatus) {
-    return makeInsufficient(
-      school,
+    return recommend('INSUFFICIENT_INFORMATION',
       'Your NS status is not recognised, so the planner cannot tell whether you are serving, awaiting enlistment or completed.',
       'Choose a valid NS status (Serving, Awaiting or Completed).',
-      base,
     )
   }
 
@@ -453,172 +290,101 @@ export function recommendForSchool(school: Uni, input: OverviewInput): Recommend
 
   if (nsStatus === 'Completed') {
     if (window === 'open') {
-      return {
-        ...base,
-        state: 'APPLY_NOW',
-        label: STATE_LABELS.APPLY_NOW,
-        reasoning: `NS is recorded as completed and ${name}'s application window is open until ${closeText} (inclusive). Applying now keeps this intake available, subject to admission and the university's remaining requirements.`,
-        nextAction: `Submit your ${name} application and any required payment by ${closeText}.`,
-      }
+      return recommend('APPLY_NOW',
+        `NS is recorded as completed and ${name}'s application window is open until ${closeText} (inclusive). Applying now keeps this intake available, subject to admission and the university's remaining requirements.`,
+        `Submit your ${name} application and any required payment by ${closeText}.`)
     }
     if (window === 'upcoming') {
-      return {
-        ...base,
-        state: 'PREPARE_FOR_NEXT_CYCLE',
-        label: STATE_LABELS.PREPARE_FOR_NEXT_CYCLE,
-        reasoning: `NS is recorded as completed. ${name}'s application window opens on ${openText} and closes on ${closeText}; prepare documents and payment before it opens.`,
-        nextAction: `Prepare your documents and apply when ${name} opens on ${openText}.`,
-      }
+      return recommend('PREPARE_FOR_NEXT_CYCLE',
+        `NS is recorded as completed. ${name}'s application window opens on ${openText} and closes on ${closeText}; prepare documents and payment before it opens.`,
+        `Prepare your documents and apply when ${name} opens on ${openText}.`)
     }
-    return {
-      ...base,
-      state: 'WAIT_FOR_NEXT_CYCLE',
-      label: STATE_LABELS.WAIT_FOR_NEXT_CYCLE,
-      reasoning: `${name}'s application window closed on ${closeText}. The next cycle's dates are not published in this plan, so do not assume an intake or deadline.`,
-      nextAction: `Wait for ${name} to publish the next application window and verify it on the official site.`,
-    }
+    return recommend('WAIT_FOR_NEXT_CYCLE',
+      `${name}'s application window closed on ${closeText}. The next cycle's dates are not published in this plan, so do not assume an intake or deadline.`,
+      `Wait for ${name} to publish the next application window and verify it on the official site.`)
   }
 
   if (nsStatus === 'Awaiting') {
     if (window === 'open') {
-      return {
-        ...base,
-        state: 'CONFIRM_WITH_UNIVERSITY',
-        label: STATE_LABELS.CONFIRM_WITH_UNIVERSITY,
-        reasoning: `${name}'s application window is open until ${closeText}, but you are awaiting enlistment and your ORD date is not known. Do not assume you can apply before enlistment or that a place will be reserved.`,
-        nextAction: `Ask ${name} whether you may apply before enlistment and how a place is reserved, before ${closeText}.`,
-      }
+      return recommend('CONFIRM_WITH_UNIVERSITY',
+        `${name}'s application window is open until ${closeText}, but you are awaiting enlistment and your ORD date is not known. Do not assume you can apply before enlistment or that a place will be reserved.`,
+        `Ask ${name} whether you may apply before enlistment and how a place is reserved, before ${closeText}.`)
     }
     if (window === 'upcoming') {
-      return {
-        ...base,
-        state: 'PREPARE_FOR_NEXT_CYCLE',
-        label: STATE_LABELS.PREPARE_FOR_NEXT_CYCLE,
-        reasoning: `${name}'s application window opens on ${openText} and closes on ${closeText}. You are awaiting enlistment, so your service period and ORD date are still unknown; confirm whether you should apply before enlisting.`,
-        nextAction: `Prepare documents and confirm ${name}'s NS deferment and reservation policy before ${openText}.`,
-      }
+      return recommend('PREPARE_FOR_NEXT_CYCLE',
+        `${name}'s application window opens on ${openText} and closes on ${closeText}. You are awaiting enlistment, so your service period and ORD date are still unknown; confirm whether you should apply before enlisting.`,
+        `Prepare documents and confirm ${name}'s NS deferment and reservation policy before ${openText}.`)
     }
-    return {
-      ...base,
-      state: 'WAIT_FOR_NEXT_CYCLE',
-      label: STATE_LABELS.WAIT_FOR_NEXT_CYCLE,
-      reasoning: `${name}'s application window closed on ${closeText}. You are still awaiting enlistment and no ORD date is assumed; next-cycle dates are not published here.`,
-      nextAction: `Verify ${name}'s next application window once enlistment and service dates are known.`,
-    }
+    return recommend('WAIT_FOR_NEXT_CYCLE',
+      `${name}'s application window closed on ${closeText}. You are still awaiting enlistment and no ORD date is assumed; next-cycle dates are not published here.`,
+      `Verify ${name}'s next application window once enlistment and service dates are known.`)
   }
 
   // Serving
   if (!ord) {
-    return makeInsufficient(
-      school,
+    return recommend('INSUFFICIENT_INFORMATION',
       `You are serving NS, but your ORD date is missing or invalid. ${name}'s window is ${
         window === 'open' ? `open until ${closeText}` : window === 'upcoming' ? `not open yet (opens ${openText})` : `closed (closed ${closeText})`
       }, but matriculation timing cannot be assessed without an ORD date.`,
       `Enter your ORD date from the official NS portal before relying on ${name}'s recommendation.`,
-      base,
     )
   }
 
   if (!report) {
     if (window === 'closed') {
-      return {
-        ...base,
-        state: 'WAIT_FOR_NEXT_CYCLE',
-        label: STATE_LABELS.WAIT_FOR_NEXT_CYCLE,
-        reasoning: `${name}'s application window closed on ${closeText}, and its reporting date needs confirmation. Next-cycle dates are also unpublished; no intake is promised.`,
-        nextAction: `Check ${name}'s official reporting and next application dates before planning around your ${ordText} ORD.`,
-      }
+      return recommend('WAIT_FOR_NEXT_CYCLE',
+        `${name}'s application window closed on ${closeText}, and its reporting date needs confirmation. Next-cycle dates are also unpublished; no intake is promised.`,
+        `Check ${name}'s official reporting and next application dates before planning around your ${ordText} ORD.`)
     }
-    return {
-      ...base,
-      state: 'CONFIRM_WITH_UNIVERSITY',
-      label: STATE_LABELS.CONFIRM_WITH_UNIVERSITY,
-      reasoning: `Your ORD is ${ordText}, but we have no verified ${name} reporting date for this intake. Whether you can matriculate in this cycle or need a reserved place cannot be confirmed from dates alone.`,
-      nextAction: `Ask ${name} for the published reporting date and NS reservation terms before ${
+    return recommend('CONFIRM_WITH_UNIVERSITY',
+      `Your ORD is ${ordText}, but we have no verified ${name} reporting date for this intake. Whether you can matriculate in this cycle or need a reserved place cannot be confirmed from dates alone.`,
+      `Ask ${name} for the published reporting date and NS reservation terms before ${
         window === 'open' ? `applying or accepting an offer (window closes ${closeText})` : `the window opens on ${openText}`
-      }.`,
-    }
+      }.`)
   }
 
   if (gapToReport !== null && gapToReport < 0) {
     if (window === 'closed') {
-      return {
-        ...base,
-        state: 'WAIT_FOR_NEXT_CYCLE',
-        label: STATE_LABELS.WAIT_FOR_NEXT_CYCLE,
-        reasoning: `${name}'s application window closed on ${closeText}, and your ORD (${ordText}) falls after the published reporting date (${reportText}). You would miss normal reporting for the ${report.slice(0,4)} intake. Check later options with admissions.`,
-        nextAction: `Ask ${name} about reservation, reconfirmation and the next available intake for a ${ordText} ORD.`,
-      }
+      return recommend('WAIT_FOR_NEXT_CYCLE',
+        `${name}'s application window closed on ${closeText}, and your ORD (${ordText}) falls after the published reporting date (${reportText}). You would miss normal reporting for the ${report.slice(0,4)} intake. Check later options with admissions.`,
+        `Ask ${name} about reservation, reconfirmation and the next available intake for a ${ordText} ORD.`)
     }
-    return {
-      ...base,
-      state: 'CONFIRM_WITH_UNIVERSITY',
-      label: STATE_LABELS.CONFIRM_WITH_UNIVERSITY,
-      matriculation: 'after-report',
-      reasoning: `Your ORD (${ordText}) falls after ${name}'s published reporting date (${reportText}) for the ${new Date(parseIsoDate(report)!).getUTCFullYear()} intake. NS completion would come too late for normal reporting, so a place is not guaranteed to carry over. Check reservation and reconfirmation before applying or accepting.`,
-      nextAction: school.id==='NUS' && report==='2027-08-02' && school.sources[school.reportSource!]?.url.includes('nus.edu.sg/') ?
+    return recommend('CONFIRM_WITH_UNIVERSITY',
+      `Your ORD (${ordText}) falls after ${name}'s published reporting date (${reportText}) for the ${report.slice(0, 4)} intake. NS completion would come too late for normal reporting, so a place is not guaranteed to carry over. Check reservation and reconfirmation before applying or accepting.`,
+      school.id==='NUS' && report==='2027-08-02' && school.sources[school.reportSource!]?.url.includes('nus.edu.sg/') ?
         `Apply by ${closeText}. If you accept an offer, follow NUS confirmation instructions and request a change of enrolment year to keep your reserved place for a later intake.` :
         `Ask ${name} whether your offer can be reserved and reconfirmed for a later intake, before ${
         window === 'open' ? `the window closes on ${closeText}` : `applying when the window opens on ${openText}`
-      }.`,
-    }
+      }.`, 'after-report')
   }
 
   if (gapToReport === 0) {
     if (window === 'closed') {
-      return {
-        ...base,
-        state: 'WAIT_FOR_NEXT_CYCLE',
-        label: STATE_LABELS.WAIT_FOR_NEXT_CYCLE,
-        reasoning: `${name}'s application window closed on ${closeText}. Your ORD falls on the published reporting date (${reportText}), and next-cycle dates are not published.`,
-        nextAction: `Ask ${name} how same-day ORD and reporting is handled before the next cycle opens.`,
-      }
+      return recommend('WAIT_FOR_NEXT_CYCLE',
+        `${name}'s application window closed on ${closeText}. Your ORD falls on the published reporting date (${reportText}), and next-cycle dates are not published.`,
+        `Ask ${name} how same-day ORD and reporting is handled before the next cycle opens.`)
     }
-    return {
-      ...base,
-      state: 'CONFIRM_WITH_UNIVERSITY',
-      label: STATE_LABELS.CONFIRM_WITH_UNIVERSITY,
-      matriculation: 'same-day',
-      reasoning: `Your ORD (${ordText}) is the same day as ${name}'s published reporting date (${reportText}). Do not assume you can complete NS and report to university on the same day; confirm the reporting requirement.`,
-      nextAction: `Ask ${name} whether late reporting or a reserved place is available before ${
+    return recommend('CONFIRM_WITH_UNIVERSITY',
+      `Your ORD (${ordText}) is the same day as ${name}'s published reporting date (${reportText}). Do not assume you can complete NS and report to university on the same day; confirm the reporting requirement.`,
+      `Ask ${name} whether late reporting or a reserved place is available before ${
         window === 'open' ? `the window closes on ${closeText}` : `the window opens on ${openText}`
-      }.`,
-    }
+      }.`, 'same-day')
   }
 
   // ORD is before the published reporting date.
   if (window === 'open') {
-    return {
-      ...base,
-      state: 'APPLY_AND_RESERVE',
-      label: STATE_LABELS.APPLY_AND_RESERVE,
-      matriculation: 'before-report',
-      reasoning: `You are expected to complete NS on ${ordText}, before ${name}'s published reporting date (${reportText}). You may be able to matriculate in this intake, subject to admission and the university's remaining requirements. Confirm whether the place is reserved and must be reconfirmed.`,
-      nextAction: `Apply to ${name} by ${closeText} and ask how your place is reserved while you finish NS.`,
-    }
+    return recommend('APPLY_AND_RESERVE',
+      `You are expected to complete NS on ${ordText}, before ${name}'s published reporting date (${reportText}). You may be able to matriculate in this intake, subject to admission and the university's remaining requirements. Confirm whether the place is reserved and must be reconfirmed.`,
+      `Apply to ${name} by ${closeText} and ask how your place is reserved while you finish NS.`, 'before-report')
   }
   if (window === 'upcoming') {
-    return {
-      ...base,
-      state: 'PREPARE_FOR_NEXT_CYCLE',
-      label: STATE_LABELS.PREPARE_FOR_NEXT_CYCLE,
-      matriculation: 'before-report',
-      reasoning: `${name}'s application window opens on ${openText} and closes on ${closeText}. Your ORD (${ordText}) is before the published reporting date (${reportText}), so prepare now and confirm admission and reservation requirements.`,
-      nextAction: `Prepare your ${name} application and supporting documents before ${openText}.`,
-    }
+    return recommend('PREPARE_FOR_NEXT_CYCLE',
+      `${name}'s application window opens on ${openText} and closes on ${closeText}. Your ORD (${ordText}) is before the published reporting date (${reportText}), so prepare now and confirm admission and reservation requirements.`,
+      `Prepare your ${name} application and supporting documents before ${openText}.`, 'before-report')
   }
-  return {
-    ...base,
-    state: 'WAIT_FOR_NEXT_CYCLE',
-    label: STATE_LABELS.WAIT_FOR_NEXT_CYCLE,
-    matriculation: 'before-report',
-    reasoning: `${name}'s application window closed on ${closeText}. Your ORD (${ordText}) is before the published reporting date (${reportText}), but next-cycle dates are not published here.`,
-    nextAction: `Watch for ${name}'s next application window; do not assume an intake or deadline.`,
-  }
-}
-
-function pushWarning(out: Warning[], warning: Warning) {
-  out.push(warning)
+  return recommend('WAIT_FOR_NEXT_CYCLE',
+    `${name}'s application window closed on ${closeText}. Your ORD (${ordText}) is before the published reporting date (${reportText}), but next-cycle dates are not published here.`,
+    `Watch for ${name}'s next application window; do not assume an intake or deadline.`, 'before-report')
 }
 
 function firstSafeSourceUrl(school: Uni): string | undefined {
@@ -637,7 +403,7 @@ export function buildWarnings(schools: Uni[], input: OverviewInput): Warning[] {
   const safeSchools = Array.isArray(schools) ? schools : []
 
   if (!todayValid) {
-    pushWarning(warnings, {
+    warnings.push({
       id: 'today-invalid',
       severity: 'important',
       title: "Today's date could not be read",
@@ -649,7 +415,7 @@ export function buildWarnings(schools: Uni[], input: OverviewInput): Warning[] {
   }
 
   if (nsStatus === 'Serving' && !ordValid) {
-    pushWarning(warnings, {
+    warnings.push({
       id: 'ord-missing',
       severity: 'important',
       title: 'ORD date is missing while NS status is Serving',
@@ -663,7 +429,7 @@ export function buildWarnings(schools: Uni[], input: OverviewInput): Warning[] {
   if (nsStatus === 'Serving' && ordValid && todayValid) {
     const passed = diffDays(input.ord, input.today)
     if (passed !== null && passed > 0) {
-      pushWarning(warnings, {
+      warnings.push({
         id: 'ord-passed-serving',
         severity: 'important',
         title: 'ORD date has passed while status is still Serving',
@@ -678,7 +444,7 @@ export function buildWarnings(schools: Uni[], input: OverviewInput): Warning[] {
   if (nsStatus === 'Completed' && ordValid && todayValid) {
     const ahead = diffDays(input.today, input.ord)
     if (ahead !== null && ahead > 0) {
-      pushWarning(warnings, {
+      warnings.push({
         id: 'completed-future-ord',
         severity: 'advisory',
         title: 'ORD date is in the future while status is Completed',
@@ -691,7 +457,7 @@ export function buildWarnings(schools: Uni[], input: OverviewInput): Warning[] {
   }
 
   if (nsStatus === 'Awaiting') {
-    pushWarning(warnings, {
+    warnings.push({
       id: 'awaiting-enlistment',
       severity: 'advisory',
       title: 'Awaiting enlistment: ORD cannot be assumed',
@@ -711,7 +477,7 @@ export function buildWarnings(schools: Uni[], input: OverviewInput): Warning[] {
     const openValid = isValidIsoDate(school.open)
     const closeValid = isValidIsoDate(school.close)
     const window = windowState(school, input.today)
-    const windowUrl = getSourceUrl(school,school.windowSource) ?? firstSafeSourceUrl(school)
+    const windowUrl = firstSafeSourceUrl(school)
     const report = isValidIsoDate(school.report) ? school.report : null
     const reportUrl = getSourceUrl(school, school.reportSource) ?? windowUrl
     const open = openValid ? school.open! : null
@@ -720,7 +486,7 @@ export function buildWarnings(schools: Uni[], input: OverviewInput): Warning[] {
 
     if ((!openValid && !school.resultsRelease) || !closeValid || (open && close && open>close)) {
       if (todayValid) {
-        pushWarning(warnings, {
+        warnings.push({
           id: `${id}:dates`,
           severity: 'important',
           title: `${id} application dates are not fully verified`,
@@ -737,7 +503,7 @@ export function buildWarnings(schools: Uni[], input: OverviewInput): Warning[] {
 
       const length = open ? diffDays(open, close!) : null
       if (length !== null && length >= 0 && length <= 21) {
-        pushWarning(warnings, {
+        warnings.push({
           id: `${id}:short-window`,
           severity: 'advisory',
           title: `${id} has a short application window (${length + 1} days)`,
@@ -751,50 +517,29 @@ export function buildWarnings(schools: Uni[], input: OverviewInput): Warning[] {
       }
 
       const daysToClose = todayValid ? diffDays(input.today, close!) : null
-      if (daysToClose !== null && daysToClose >= 0) {
-        const when = `${formatDisplayDate(close!)} (${daysToClose === 0 ? 'today' : daysToClose === 1 ? 'tomorrow' : `${daysToClose} days left`})`
-        if (daysToClose <= 1) {
-          pushWarning(warnings, {
-            id: `${id}:deadline-24h`,
-            severity: 'critical',
-            title: `${id} closes ${daysToClose === 0 ? 'today' : 'tomorrow'}`,
-            what: `${name}'s application window closes on ${formatDisplayDate(close!)} (inclusive).`,
-            why: 'Late or incomplete submissions and unpaid fees may not be accepted.',
-            action: `Submit the application and required payment by ${formatDisplayDate(close!)}; do not wait for the final day.`,
-            when,
-            schoolId: id,
-            url: windowUrl,
-          })
-        } else if (daysToClose <= 3) {
-          pushWarning(warnings, {
-            id: `${id}:deadline-72h`,
-            severity: 'important',
-            title: `${id} closes in ${daysToClose} days`,
-            what: `${name}'s application window closes on ${formatDisplayDate(close!)} (inclusive).`,
-            why: 'Payment and document checks can take time, and the deadline is not extended for incomplete applications.',
-            action: 'Finish and submit the application, documents and fee now.',
-            when,
-            schoolId: id,
-            url: windowUrl,
-          })
-        } else if (daysToClose <= 7) {
-          pushWarning(warnings, {
-            id: `${id}:deadline-7d`,
-            severity: 'important',
-            title: `${id} closes within 7 days`,
-            what: `${name}'s application window closes on ${formatDisplayDate(close!)} (inclusive).`,
-            why: 'Leave time to resolve document and payment issues.',
-            action: 'Complete the application and supporting documents before the closing date.',
-            when,
-            schoolId: id,
-            url: windowUrl,
-          })
-        }
+      if (daysToClose !== null && daysToClose >= 0 && daysToClose <= 7) {
+        const end = formatDisplayDate(close)
+        const urgent = daysToClose <= 1
+        const soon = daysToClose <= 3
+        const remaining = daysToClose === 0 ? 'today' : daysToClose === 1 ? 'tomorrow' : `${daysToClose} days left`
+        warnings.push({
+          id: `${id}:deadline-${urgent ? '24h' : soon ? '72h' : '7d'}`,
+          severity: urgent ? 'critical' : 'important',
+          title: `${id} closes ${urgent ? remaining : soon ? `in ${daysToClose} days` : 'within 7 days'}`,
+          what: `${name}'s application window closes on ${end} (inclusive).`,
+          why: urgent ? 'Late or incomplete submissions and unpaid fees may not be accepted.'
+            : soon ? 'Payment and document checks can take time, and the deadline is not extended for incomplete applications.'
+            : 'Leave time to resolve document and payment issues.',
+          action: urgent ? `Submit the application and required payment by ${end}; do not wait for the final day.`
+            : soon ? 'Finish and submit the application, documents and fee now.'
+            : 'Complete the application and supporting documents before the closing date.',
+          when: `${end} (${remaining})`, schoolId: id, url: windowUrl,
+        })
       }
     }
 
     if (nsStatus === 'Serving' && !report && todayValid) {
-      pushWarning(warnings, {
+      warnings.push({
         id: `${id}:report-unpublished`,
         severity: 'advisory',
         title: `${id} reporting date is not published`,
@@ -810,11 +555,11 @@ export function buildWarnings(schools: Uni[], input: OverviewInput): Warning[] {
     if (nsStatus === 'Serving' && report && ord) {
       const gap = diffDays(ord, report)
       if (gap !== null && gap < 0) {
-        pushWarning(warnings, {
+        warnings.push({
           id: `${id}:ord-after-report`,
           severity: 'important',
           title: `ORD falls after ${id}'s published reporting date`,
-          what: `Your ORD (${formatDisplayDate(ord)}) is after the published reporting date (${formatDisplayDate(report)}) for the ${new Date(parseIsoDate(report)!).getUTCFullYear()} intake.`,
+          what: `Your ORD (${formatDisplayDate(ord)}) is after the published reporting date (${formatDisplayDate(report)}) for the ${report.slice(0, 4)} intake.`,
           why: `Your ${formatDisplayDate(ord)} ORD conflicts with normal reporting for the ${report.slice(0,4)} intake. Check whether you can keep an accepted place.`,
           action: `Ask ${id} about reservation, reconfirmation and the next available intake before applying or accepting an offer.`,
           when: window === 'open' ? `Before the window closes on ${formatDisplayDate(close!)}` : 'Before applying or accepting an offer',
@@ -822,7 +567,7 @@ export function buildWarnings(schools: Uni[], input: OverviewInput): Warning[] {
           url: reportUrl,
         })
       } else if (gap === 0) {
-        pushWarning(warnings, {
+        warnings.push({
           id: `${id}:ord-equal-report`,
           severity: 'important',
           title: `ORD falls on ${id}'s reporting day`,
@@ -839,14 +584,12 @@ export function buildWarnings(schools: Uni[], input: OverviewInput): Warning[] {
     }
 
     if (todayValid && Array.isArray(school.sources)) {
-      const checkDates = school.sources
-        .map((source) => source?.checked)
-        .filter((checked): checked is string => isValidIsoDate(checked))
+      const checkDates = school.sources.map((source) => source?.checked).filter((checked): checked is string => isValidIsoDate(checked))
       if (checkDates.length > 0) {
         const mostRecent = checkDates.sort((a, b) => (a < b ? 1 : a > b ? -1 : 0))[0]
         const age = diffDays(mostRecent, input.today)
         if (age !== null && age > 180) {
-          pushWarning(warnings, {
+          warnings.push({
             id: `${id}:stale`,
             severity: 'advisory',
             title: `${id} sources were last checked over 6 months ago`,
@@ -863,7 +606,7 @@ export function buildWarnings(schools: Uni[], input: OverviewInput): Warning[] {
   }
 
   if (openIds.length >= 2) {
-    pushWarning(warnings, {
+    warnings.push({
       id: 'overlap-windows',
       severity: 'advisory',
       title: `${openIds.length} application windows overlap right now`,
@@ -898,11 +641,7 @@ export function ordCountdown(status: string, ord: string, today: string): OrdCou
   const nsStatus = toNsStatus(status)
   const ordValid = isValidIsoDate(ord)
   if (nsStatus === 'Completed') {
-    return {
-      label: 'NS completed',
-      detail: ordValid ? `ORD ${formatDisplayDate(ord)}` : 'ORD date not provided',
-      phase: 'completed',
-    }
+    return { label: 'NS completed', detail: ordValid ? `ORD ${formatDisplayDate(ord)}` : 'ORD date not provided', phase: 'completed' }
   }
   if (nsStatus === 'Awaiting') {
     return {
@@ -925,11 +664,7 @@ export function ordCountdown(status: string, ord: string, today: string): OrdCou
     return { label: 'Date unavailable', detail: `ORD ${formatDisplayDate(ord)}`, phase: 'unknown' }
   }
   if (days > 0) {
-    return {
-      label: `${days} day${days === 1 ? '' : 's'} until ORD`,
-      detail: `ORD ${formatDisplayDate(ord)}`,
-      phase: 'until',
-    }
+    return { label: `${days} day${days === 1 ? '' : 's'} until ORD`, detail: `ORD ${formatDisplayDate(ord)}`, phase: 'until' }
   }
   if (days === 0) {
     return { label: 'ORD is today', detail: formatDisplayDate(ord), phase: 'today' }
@@ -954,7 +689,7 @@ export function buildCalendarEvents(schools: Uni[], input: OverviewInput): Calen
   for (const school of Array.isArray(schools) ? schools : []) {
     if (!school) continue
     const id = schoolId(school)
-    const windowUrl = getSourceUrl(school,school.windowSource) ?? firstSafeSourceUrl(school)
+    const windowUrl = firstSafeSourceUrl(school)
     if (isValidIsoDate(school.open) && isValidIsoDate(school.close) && school.open <= school.close) {
       add({
         id: `${id.toLowerCase()}-application-window-${school.open}`,
@@ -980,12 +715,7 @@ export function buildCalendarEvents(schools: Uni[], input: OverviewInput): Calen
   }
 
   if (isValidIsoDate(input.ord)) {
-    add({
-      id: 'ord-national-service',
-      title: 'ORD (National Service)',
-      start: input.ord,
-      end: input.ord,
-    })
+    add({ id: 'ord-national-service', title: 'ORD (National Service)', start: input.ord, end: input.ord })
   }
   return events
 }
@@ -993,17 +723,7 @@ export function buildCalendarEvents(schools: Uni[], input: OverviewInput): Calen
 /** Multi-year timeline with application bars clipped per calendar year. */
 export function buildTimeline(schools: Uni[], input: OverviewInput): TimelineYear[] {
   const safeSchools = (Array.isArray(schools) ? schools : []).filter(Boolean)
-  const dates: string[] = []
-  const addDate = (value: unknown) => {
-    if (isValidIsoDate(value)) dates.push(value)
-  }
-  addDate(input.today)
-  addDate(input.ord)
-  for (const school of safeSchools) {
-    addDate(school.open)
-    addDate(school.close)
-    addDate(school.report)
-  }
+  const dates = [input.today, input.ord, ...safeSchools.flatMap(s => [s.open, s.close, s.report])].filter(isValidIsoDate)
   if (dates.length === 0) return []
 
   const years = dates.map((d) => Number(d.slice(0, 4)))
@@ -1024,63 +744,28 @@ export function buildTimeline(schools: Uni[], input: OverviewInput): TimelineYea
 
     for (const school of safeSchools) {
       const id = schoolId(school)
-      const {open,close}=school
-      if (isValidIsoDate(open) && isValidIsoDate(close) && open<=close && close>=yearStart && open<=yearEnd) {
-      const clipStart = open < yearStart ? yearStart : open
-      const clipEnd = close > yearEnd ? yearEnd : close
-      const startOffset = diffDays(yearStart, clipStart) ?? 0
-      const endOffset = diffDays(yearStart, clipEnd) ?? startOffset
-      const left = Math.max(0, Math.min(100, (startOffset / days) * 100))
-      const right = Math.max(left, Math.min(100, ((endOffset + 1) / days) * 100))
-      bars.push({
-        key: `${id}:window:${year}`,
-        schoolId: id,
-        start: clipStart,
-        end: clipEnd,
-        left,
-        width: Math.max(0, right - left),
-        state: windowState(school, input.today),
-        clippedStart: open < yearStart,
-        clippedEnd: close > yearEnd,
-        url: getSourceUrl(school, school.windowSource) ?? firstSafeSourceUrl(school),
-      })
-
-      }
-      const yearNum = Number(yearStart.slice(0, 4))
-      const reportYear = isValidIsoDate(school.report) ? Number(school.report.slice(0, 4)) : null
-      if (isValidIsoDate(close) && Number(close.slice(0, 4)) === yearNum) {
-        milestones.push({
-          key: `${id}:deadline:${close}`,
-          kind: 'deadline',
-          schoolId: id,
-          label: `${id} application deadline`,
-          date: close,
-          left: pct(close),
-          daysFromToday: isValidIsoDate(input.today) ? diffDays(input.today, close) : null,
+      const { open, close, report } = school
+      if (isValidIsoDate(open) && isValidIsoDate(close) && open <= close && close >= yearStart && open <= yearEnd) {
+        const start = open < yearStart ? yearStart : open
+        const end = close > yearEnd ? yearEnd : close
+        const left = pct(start)
+        // Include the closing day in the bar width.
+        const right = (((diffDays(yearStart, end) ?? 0) + 1) / days) * 100
+        bars.push({
+          key: `${id}:window:${year}`, schoolId: id, start, end, left, width: right - left,
+          state: windowState(school, input.today), clippedStart: open < yearStart, clippedEnd: close > yearEnd,
+          url: firstSafeSourceUrl(school),
         })
       }
-      if (isValidIsoDate(school.report) && reportYear === yearNum) {
-        milestones.push({
-          key: `${id}:report:${school.report}`,
-          kind: 'report',
-          schoolId: id,
-          label: `${id} reporting date (published)`,
-          date: school.report,
-          left: pct(school.report),
-          daysFromToday: isValidIsoDate(input.today) ? diffDays(input.today, school.report) : null,
-        })
-      }
+      addMarker('deadline', close, `${id} application deadline`, id)
+      addMarker('report', report, `${id} reporting date (published)`, id)
     }
+    addMarker('ord', input.ord, 'ORD (National Service)')
 
-    if (isValidIsoDate(input.ord) && Number(input.ord.slice(0, 4)) === year) {
-      milestones.push({
-        key: `ord:${input.ord}`,
-        kind: 'ord',
-        label: 'ORD (National Service)',
-        date: input.ord,
-        left: pct(input.ord),
-        daysFromToday: isValidIsoDate(input.today) ? diffDays(input.today, input.ord) : null,
-      })
+    function addMarker(kind: TimelineMarker['kind'], date: string | undefined, label: string, schoolId?: string) {
+      if (!isValidIsoDate(date) || date < yearStart || date > yearEnd) return
+      const key = schoolId ? `${schoolId}:${kind}:${date}` : `${kind}:${date}`
+      milestones.push({ key, kind, ...(schoolId && { schoolId }), label, date, left: pct(date), daysFromToday: diffDays(input.today, date) })
     }
 
     const kindOrder: Record<TimelineMarker['kind'], number> = { deadline: 0, report: 1, ord: 2 }
@@ -1161,7 +846,7 @@ export function defaultTimelineYear(timeline: TimelineYear[], today: string): nu
   return timeline[timeline.length - 1].year
 }
 
-export function buildOverview(schools: Uni[], input: OverviewInput): OverviewModel {
+export function buildOverview(schools: Uni[], input: OverviewInput) {
   const safeSchools = (Array.isArray(schools) ? schools : []).filter(Boolean)
   const todayValid = isValidIsoDate(input.today)
   const ordValid = isValidIsoDate(input.ord)
@@ -1175,52 +860,19 @@ export function buildOverview(schools: Uni[], input: OverviewInput): OverviewMod
   const counts = Object.fromEntries(RECOMMENDATION_STATES.map((state) => [state, 0])) as Record<RecommendationState, number>
   for (const recommendation of recommendations) counts[recommendation.state] += 1
 
-  const ranked = recommendations
-    .map((recommendation, index) => ({ recommendation, index }))
-    .sort((a, b) => {
-      const pr = STATE_PRIORITY[a.recommendation.state] - STATE_PRIORITY[b.recommendation.state]
-      if (pr !== 0) return pr
-      const aDays = a.recommendation.daysToClose
-      const bDays = b.recommendation.daysToClose
-      const aRank = aDays !== null && aDays >= 0 ? aDays : Number.MAX_SAFE_INTEGER
-      const bRank = bDays !== null && bDays >= 0 ? bDays : Number.MAX_SAFE_INTEGER
-      if (aRank !== bRank) return aRank - bRank
-      return a.index - b.index
-    })
-  const top = ranked.length > 0 ? ranked[0].recommendation : null
-
+  // Stable sorting preserves shortlist order when priorities and deadlines tie.
+  const deadline = (r: Recommendation) => r.daysToClose !== null && r.daysToClose >= 0 ? r.daysToClose : Infinity
+  const top = [...recommendations].sort((a, b) => STATE_PRIORITY[a.state] - STATE_PRIORITY[b.state] || deadline(a) - deadline(b))[0] ?? null
   let nextDeadline: NextDeadline | null = null
-  if (todayValid) {
-    for (const school of safeSchools) {
-      if (!isValidIsoDate(school.close)) continue
-      const days = diffDays(input.today, school.close)
-      if (days === null || days < 0) continue
-      if (!nextDeadline || days < (nextDeadline.days ?? Number.MAX_SAFE_INTEGER)) {
-        nextDeadline = {
-          schoolId: schoolId(school),
-          schoolName: schoolName(school),
-          date: school.close,
-          days,
-        }
-      }
+  for (const rec of recommendations) {
+    if (rec.close && deadline(rec) < (nextDeadline?.days ?? Infinity)) {
+      nextDeadline = { schoolId: rec.schoolId, schoolName: rec.schoolName, date: rec.close, days: rec.daysToClose }
     }
   }
 
   return {
-    today: input.today,
-    todayValid,
-    ord: input.ord,
-    ordValid,
-    status: input.status,
-    nsStatus,
-    daysToOrd,
+    today: input.today, todayValid, ord: input.ord, ordValid, status: input.status, nsStatus, daysToOrd,
     ordCountdown: ordCountdown(input.status, input.ord, input.today),
-    recommendations,
-    warnings,
-    events,
-    timeline,
-    top,
-    nextDeadline,
-    counts,
+    recommendations, warnings, events, timeline, top, nextDeadline, counts,
   }
 }
