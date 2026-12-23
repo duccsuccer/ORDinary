@@ -1,1 +1,1 @@
-AY2027 coverage pending. No inferred dates.
+Only AY2027/28 local diploma recommendations. Exact reporting dates missing for four universities. SUTD reservation terms require programme confirmation. Private GitHub issue link requires repo access. No public deployment.

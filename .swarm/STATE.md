@@ -1,1 +1,1 @@
-Wave 0 complete. Foundation starting. Astra coordinating Kimi and two Flash research lanes. Sol inactive.
+23 Dec 2026. Waves 0-3 local poly MVP integrated. Two-school gate then all six passed. Wave 4 comparison, timeline, warnings and ORD simulator integrated. Local production preview on port 3130. No deployment. Sol inactive.

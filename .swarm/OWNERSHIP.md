@@ -1,1 +1,1 @@
-A Flash lib/a.ts, B Flash lib/b.ts, K Kimi app/plan and lib/engine*.ts. Astra integration and remaining files.
+No active worker assignments. Astra owns integration. Isolated worktrees A-G and K retained for reference.
