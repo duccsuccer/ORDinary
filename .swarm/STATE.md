@@ -7,3 +7,5 @@ The planner invariant audit passed locally on `fix/planner-invariants`. See `doc
 24 Dec 2026. Unslop review completed across home, plan, compare and sources, including the planner panels. Local production verification moved to port 3155. See docs/DESIGN_SYSTEM.md and VERIFICATION.md. Existing evidence checks remain open.
 
 24 Dec 2026. Cross-browser pass completed on WebKit and Firefox (desktop and mobile emulation) plus Chrome. Fixed Safari date-picker buttons and Firefox Zod CSP console errors. Suite runner supports BROWSER=webkit|firefox; all browser suites pass in all three engines. Existing pre-launch evidence and physical-device checks remain open.
+
+24 Dec 2026. Tear property tests and happy-dom model tests added for month, progress and workspace state. Fixed one-day window warnings/duration/date range text and Sources task count pluralisation. Existing pre-launch evidence and physical-device checks remain open.

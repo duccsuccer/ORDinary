@@ -9,26 +9,29 @@
     "test": "vitest run",
     "lint": "eslint app lib",
     "check": "tsc --noEmit",
-    "validate": "vitest run lib/data.test.ts"
+    "validate": "vitest run lib/data.test.ts",
+    "test:tear": "tear test --runs 100"
   },
   "dependencies": {
+    "date-fns": "4.4.0",
+    "geist": "1.10.0",
+    "lucide-react": "1.96.0",
     "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "lucide-react": "1.96.0",
-    "date-fns": "4.4.0",
-    "zod": "4.6.7",
-    "geist": "1.10.0"
+    "zod": "4.6.7"
   },
   "devDependencies": {
-    "vitest": "5.1.2",
+    "@anomaly/tear": "0.4.0",
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.66.1",
     "@types/node": "26.6.12",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
-    "@playwright/test": "1.66.1",
-    "@axe-core/playwright": "4.14.1",
+    "eslint": "9.39.5",
     "eslint-config-next": "16.5.3",
+    "happy-dom": "21.0.4",
     "typescript": "5.9.3",
-    "eslint": "9.39.5"
+    "vitest": "5.1.2"
   }
 }

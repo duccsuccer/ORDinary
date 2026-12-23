@@ -163,7 +163,7 @@ export default function ComparePage() {
                               <span className={styles.windowRange}>
                                 {close
                                   ? `${open ? formatDay(open) : 'Results release'} → ${formatDay(close)}${
-                                      geometry?.days ? ` · ${geometry.days} days` : ''
+                                      geometry?.days ? ` · ${geometry.days} ${geometry.days === 1 ? 'day' : 'days'}` : ''
                                     }`
                                   : 'Window not published'}
                               </span>

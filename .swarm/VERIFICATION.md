@@ -28,3 +28,9 @@
 - Fixed WebKit date picker buttons: Safari's mouse focus fallback closed the popover on mousedown, so Next/Previous month, Clear and Today did not fire. Buttons in the date panel now prevent mousedown focus loss.
 - Fixed Firefox CSP console errors: Zod's JIT probe called `new Function` and was blocked, so Zod now runs jitless in both client modules that use it.
 - `npm test` (7 files, 115 tests), `npm run check`, `npm run lint` and the production build passed. Limits: Playwright WebKit/Firefox only; no physical phone, iOS native picker menu or desktop Safari menu bar testing. No deployment.
+
+## 24 Dec 2026 · Tear property and model tests
+- Added `@anomaly/tear`: `lib/tear.test.ts` runs property tests inside Vitest; `tests/tear/month.tear.ts`, `progress.tear.ts` and `workspace.tear.ts` are Tear model tests that mount the real React components through happy-dom (`npm run test:tear`).
+- Tear properties found one-day-window defects: a short-window warning said "(1 days)", the Compare duration said "· 1 days", and `formatDateRange` printed the same date twice. Fixed all three; also fixed the Sources document count pluralisation.
+- `npm test` passed 8 files / 128 tests. `npm run test:tear -- --runs 100` passed all three models (300 trials, 0 failures); `npm run check`, `npm run lint` and `npm run build` passed.
+- Planted-bug checks (each run failed as expected, then reverted): Month `ArrowRight` +2 days, Progress undo without restoring state, Workspace Continue not advancing. The Tear browser component host timed out on this Windows machine, so the models use happy-dom rather than Chromium; no 6.2 Sol model is available in the catalog.
