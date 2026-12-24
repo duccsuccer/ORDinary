@@ -19,7 +19,7 @@ Days are mathematical integers ordered by Singapore calendar date. Missing or in
 
 ## Implementation evidence and counterexamples
 
-[Vitest](../lib/invariants.test.ts) enumerates 115,248 inputs to the actual decision function. Five distinct valid days realize every ordering with ties of opening, closing, today, ORD and reporting. The other cases include impossible and missing dates, both opening modes and four status classes. This covers order predicates. Absolute dates, age thresholds and specific source policies have separate tests.
+The [decision tests](../app/overview/engine.test.ts) sample all six outcomes, inclusive boundaries, conditional openings, invalid dates and conflicting service information. The [data checks](../lib/data.test.ts) cover every university on each supported route. Vitest no longer enumerates every date ordering, Gregorian month or shortlist pair. The Z3 proofs above still apply to the mathematical model.
 
 | Former counterexample or risk | Enforced rule and evidence |
 | --- | --- |
@@ -28,8 +28,8 @@ Days are mathematical integers ordered by Singapore calendar date. Missing or in
 | An expired window prompted preparation. One new citation hid an old one. | Short means at most 21 inclusive days and still upcoming or open. The first citation older than 180 days triggers a warning. Tests exercise both thresholds. |
 | A missing route row could disappear in a join. A source index could accidentally point into appended evidence. | Tests check both raw route batches against the base IDs, local citation bounds, retained documents and remapped NS facts. Unsupported qualifications inherit only institution-wide policy and reporting. The NUS-specific instruction requires a matching hostname and milestone. |
 | Different IDs such as `a b` and `a-b` collapsed into one event. The successor of 9999-12-31 overflowed. | UID encoding copies safe characters and escapes all other UTF-16 units as a tilde and four hex digits, including the tilde itself. A left-to-right decoder has a unique next token, so equal encodings imply equal IDs by induction. The event list omits dates without a representable exclusive end. |
-| Week bars could overlap or lose a day. | The tests cover 4,800 months, one Gregorian cycle, and every 2026–27 route calendar. The greedy lane assignment reuses a lane only after its inclusive end. When it adds a lane, all prior lanes intersect the new interval on its first visible day. This gives a matching lower bound on lane count. |
-| The encoder could produce a share link too large to decode. | Both sides enforce 64 IDs and 2,048 token characters. Tests check all 4,096 pairs of current school subsets and allowed subsets. The shared payload contains only version and IDs. |
+| Week bars could overlap or lose a day. | A December grid spans the year boundary. In one week, two windows share an endpoint, a reporting marker falls on that day and another window reuses the freed lane the next day. |
+| The encoder could produce a share link too large to decode. | Both sides enforce 64 IDs and 2,048 token characters. Tests check duplicate IDs, ordering, partial and empty allowlists, malformed links and both size limits. The shared payload contains only version and IDs. |
 | Duplicate custom task IDs made one toggle affect two tasks. A reserved school still prompted submission. | Progress rejects duplicate IDs per school. With n occupied IDs the first n+1 candidates contain at least one free ID, so creation terminates without collisions. Only untracked, interested, preparing and started applications contribute to the next application deadline. The calendar retains published dates. |
 | A restored returning checklist entry with `done=false` ignored clicks. | A checked entry replaces an explicit false value. The browser suite checks all six evidence cards and verifies both transitions after reload. |
 | Clearing all choices repopulated them on reload. An obsolete shortlist selected all schools. | Empty drafts survive reload. If an onboarded plan loses its last recognized choice, selection reopens. Progress is retained. |
@@ -60,7 +60,7 @@ $env:BASE_URL = 'http://localhost:3131'
 node tests/invariants.mjs
 node tests/journey.mjs
 node tests/routes.mjs
-node -e "process.argv.push('visual','','plan','compare','sources');import('./tests/visual.mjs')"
+node tests/visual.mjs
 ```
 
 ## Limits

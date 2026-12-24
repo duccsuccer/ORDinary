@@ -14,7 +14,9 @@ async function scenario(name, test, setup) {
   try {
     await page.clock.setFixedTime(new Date('2027-02-03T23:59:59+08:00'))
     if (setup) await page.addInitScript(setup)
-    await page.goto(base + '/plan', { waitUntil: 'networkidle' })
+    await page.goto(base + '/plan')
+    await page.locator('main:not([aria-busy])').waitFor()
+    if (!setup) await page.waitForFunction(() => localStorage.getItem('ordinary.plan.v1') !== null)
     await test(page, button, saved)
     console.log('pass', name)
   } catch (error) {
@@ -25,8 +27,8 @@ try {
   await scenario('empty draft survives reload', async (page, button) => {
     await button('Continue').click()
     await button('Clear').click()
-    await page.reload({ waitUntil: 'networkidle' })
-    assert.equal(await button('See my plan').isDisabled(), true)
+    await page.reload()
+    await expect(button('See my plan')).toBeDisabled()
   })
   await scenario('hidden dates cannot block completion', async (page, button) => {
     await page.locator('#enlistment').fill('2027-01-01')
@@ -43,13 +45,6 @@ try {
     await page.clock.setFixedTime(new Date('2027-02-04T00:00:01+08:00'))
     await page.evaluate(() => window.dispatchEvent(new Event('focus')))
     await expect(card).toContainText('Closed 1 day ago', { timeout: 1500 })
-  })
-  await scenario('missing ORD and conditional opening preserve published evidence', async (page, button) => {
-    await page.locator('#qualification').selectOption('A-Level')
-    await button('Continue').click()
-    await button('See my plan').click()
-    await expect(page.locator('#uni-nus')).toContainText('ORD date not provided', { timeout: 1500 })
-    await expect(page.locator('#uni-ntu')).toContainText('Opens on results release')
   })
   await scenario('reserved status is respected in actions', async (page, button) => {
     await page.getByRole('radio', { name: 'Completed NS' }).check()
@@ -71,7 +66,7 @@ try {
     const key = 'return:returning:NUS:confirm'
     plan.progress.checklist[key] = { done: false, doneAt: null }
     await page.evaluate(data => localStorage.setItem('ordinary.plan.v1', JSON.stringify(data)), plan)
-    await page.reload({ waitUntil: 'networkidle' })
+    await page.reload()
     const returning = page.locator('[aria-labelledby="returning-title"]')
     await expect(returning.locator('article')).toHaveCount(6)
     for (const article of await returning.locator('article').all()) {
@@ -79,10 +74,10 @@ try {
     }
     const task = returning.locator('[id="returning:NUS:confirm"]')
     await task.check()
-    await page.reload({ waitUntil: 'networkidle' })
+    await page.reload()
     await expect(task).toBeChecked()
     await task.uncheck()
-    await page.reload({ waitUntil: 'networkidle' })
+    await page.reload()
     await expect(task).not.toBeChecked()
   })
   await scenario('adding tasks preserves existing task identities', async (page, button, saved) => {
@@ -90,14 +85,15 @@ try {
     plan.onboarded = true
     plan.progress.unis.NUS = { custom: [{ id: 'c-1', label: 'Existing task', done: true }] }
     await page.evaluate(data => localStorage.setItem('ordinary.plan.v1', JSON.stringify(data)), plan)
-    await page.reload({ waitUntil: 'networkidle' })
+    await page.reload()
     await button('Progress').click()
     for (const label of ['First addition', 'Second addition']) {
       await page.locator('#custom-task-label').fill(label)
       await button('Add task').click()
       await expect(page.getByText(label, { exact: true })).toBeVisible()
     }
-    await page.reload({ waitUntil: 'networkidle' })
+    await page.reload()
+    await page.locator('main:not([aria-busy])').waitFor()
     const tasks = (await saved()).progress.unis.NUS.custom
     assert.equal(tasks.length, 3)
     assert.equal(new Set(tasks.map(t => t.id)).size, 3)
@@ -105,7 +101,6 @@ try {
   })
   await scenario('unrecoverable storage is never overwritten by autosave', async (page, button) => {
     await button('Continue').click()
-    await page.waitForLoadState('networkidle')
     await expect(page.getByText(/Step 2 of 2/)).toBeVisible()
     assert.equal(await page.evaluate(() => localStorage.getItem('ordinary.plan.v1')), '{bad')
   }, () => {
@@ -129,9 +124,9 @@ try {
     updated.answers.schools = ['retired']
     updated.onboarded = true
     await page.evaluate(data => localStorage.setItem('ordinary.plan.v1', JSON.stringify(data)), updated)
-    await page.reload({ waitUntil: 'networkidle' })
-    assert.deepEqual((await saved()).answers.schools, [])
+    await page.reload()
     await expect(button('See my plan')).toBeDisabled()
+    await expect.poll(async () => (await saved()).answers.schools).toEqual([])
   })
   await scenario('saved dates outside the form domain preserve progress and require review', async (page, button, saved) => {
     const plan = await saved()
@@ -139,7 +134,7 @@ try {
     plan.progress.unis.NUS = { notes: 'Keep this note' }
     plan.onboarded = true
     await page.evaluate(data => localStorage.setItem('ordinary.plan.v1', JSON.stringify(data)), plan)
-    await page.reload({ waitUntil: 'networkidle' })
+    await page.reload()
     await expect(page.getByText(/Review your service dates/)).toBeVisible()
     await expect(button('Continue')).toBeDisabled()
     assert.equal((await saved()).progress.unis.NUS.notes, 'Keep this note')

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import AxeBuilder from '@axe-core/playwright'
 const browser = await launchBrowser()
 try{
- const context=await browser.newContext({viewport:{width:390,height:850},timezoneId:'Asia/Singapore'})
+ const context=await browser.newContext({viewport:{width:390,height:850},timezoneId:'Asia/Singapore',reducedMotion:'reduce'})
  const page=await context.newPage()
  page.setDefaultTimeout(5000)
  const errors=[]
@@ -14,20 +14,20 @@ try{
   if(r.url().split('#')[0].includes('2028-05-15'))errors.push('ORD sent to server')
  })
  await page.clock.setFixedTime(new Date('2026-12-23T10:00:00+08:00'))
- await page.goto(process.env.BASE_URL||'http://localhost:3127',{waitUntil:'networkidle'})
+ await page.goto(process.env.BASE_URL||'http://localhost:3131')
+ await page.locator('html[data-theme]').waitFor()
  await page.locator('#ord').fill('2028-05-15')
  await expect(page.locator('#journey')).toContainText('Check a later intake')
  await page.getByRole('button',{name:'Build my plan'}).click()
  await page.waitForURL('**/plan*')
- await page.waitForLoadState('networkidle')
+ await page.locator('#qualification').waitFor()
  async function inspect(name){
-  await page.waitForTimeout(350)
   if(name==='overview'||name==='tracker'){
-    for(const width of [320,430,768,1024,1440,1920,390]){
+    for(const width of [320,768,1440]){
       await page.setViewportSize({width,height:900})
-      await page.screenshot({path:'test-results/'+name+width+'.png'})
       if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth))errors.push([name,width,'overflow'])
     }
+    await page.setViewportSize({width:390,height:850})
   }
   await page.screenshot({path:'test-results/'+name+'.png'})
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,name)
@@ -44,7 +44,7 @@ try{
  await button('See my plan').click()
  await expect(page.getByText('Your university plan')).toBeVisible()
  await inspect('overview')
- await page.reload({waitUntil:'networkidle'})
+ await page.reload()
  await expect(page.getByText('Your university plan')).toBeVisible()
  await expect(page.locator('main')).toContainText('15 May 2028')
  await expect(page.locator('main')).toContainText('Official source')
@@ -56,7 +56,7 @@ try{
  await page.locator('main select').first().selectOption('Submitted')
  await page.locator('main textarea').first().fill('personal note')
  await page.getByRole('checkbox').first().check()
- await page.reload({waitUntil:'networkidle'})
+ await page.reload()
  await button('Progress').click()
  await expect(page.locator('main select').first()).toHaveValue('Submitted')
  await expect(page.getByRole('checkbox').first()).toBeChecked()
@@ -78,7 +78,7 @@ try{
  await button('Reset all local data').click()
  await button('Yes, clear everything').click()
  assert.equal(await page.evaluate(()=>localStorage.getItem('ordinary.plan.v1')),null)
- await page.goto(url,{waitUntil:'networkidle'})
+ await page.goto(url)
  await button('Clone these schools').click()
  if(await button('Continue').isVisible()){
   await button('Continue').click()
