@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { buildMonthGrid, describeDay, filterEvents, markWeek, nextMilestone, normalizeEvents } from './logic'
+import { buildMonthGrid, describeDay, dotSummary, filterEvents, formatDayLabel, formatRange, markWeek, nextMilestone, normalizeEvents } from './logic'
 
 it('keeps overlapping windows in separate lanes through their last day and reuses freed lanes', () => {
   const events = normalizeEvents([
@@ -21,4 +21,6 @@ it('keeps overlapping windows in separate lanes through their last day and reuse
   expect(filterEvents(events, 'SMU', 'window')).toEqual([])
   expect(nextMilestone(events, '2026-12-01')?.date).toBe('2026-12-02')
   expect(nextMilestone(events, '2027-01-01')?.date).toBe('2026-11-30')
+  expect(dotSummary([1, 2, 3, 4, 5], 3)).toEqual({ shown: [1, 2, 3], rest: 2 })
+  expect(formatRange('2026-12-02', '2026-12-02')).toBe(formatDayLabel('2026-12-02'))
 })

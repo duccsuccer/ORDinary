@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { universities } from '../../lib/data'
 import { addDaysIso } from '../../lib/dates'
 import { buildWindowAxis } from '../compare/logic'
-import { buildOverview, buildWarnings, recommendForSchool, simulateOrd } from './engine'
+import { buildOverview, buildWarnings, dedupeWarnings, recommendForSchool, simulateOrd, type Warning } from './engine'
 
 const nus = universities.find(s => s.id === 'NUS')!
 const input = { status: 'Serving', today: '2027-01-10', ord: '2027-08-01' }
@@ -81,4 +81,24 @@ it('escalates live deadlines and flags short windows and stale evidence at their
   expect(ids(7)).toContain('NUS:deadline-7d')
   expect(ids(8, 22)).toEqual([])
   expect(warnings(8, 22, 181).find(w => w.id === 'NUS:stale')?.url).toBe(nus.sources[0].url)
+})
+
+it('flags NS and reporting conflicts and keeps the highest duplicate severity', () => {
+  const find = (school: typeof nus, changes: Partial<typeof input>) =>
+    buildWarnings([school], { ...input, ...changes }).find(w => w.id.startsWith('NUS:') || w.id === 'ord-missing' || w.id === 'awaiting-enlistment' || w.id === 'completed-future-ord')
+  expect(find({ ...nus, report: undefined }, {})).toMatchObject({ id: 'NUS:report-unpublished', severity: 'advisory' })
+  expect(find(nus, { ord: addDaysIso(nus.report!, 1)! })).toMatchObject({ id: 'NUS:ord-after-report', severity: 'important' })
+  expect(find(nus, { ord: nus.report! })).toMatchObject({ id: 'NUS:ord-equal-report', severity: 'important' })
+  expect(find(nus, { status: 'Completed' })).toMatchObject({ id: 'completed-future-ord', severity: 'advisory' })
+  expect(buildWarnings([nus], { ...input, ord: '' }).find(w => w.id === 'ord-missing')?.severity).toBe('important')
+  expect(buildWarnings([nus], { ...input, status: 'Awaiting' }).find(w => w.id === 'awaiting-enlistment')?.severity).toBe('advisory')
+
+  const warning = (id: string, severity: Warning['severity']): Warning => ({
+    id, severity, title: '', what: '', why: '', action: '', when: '',
+  })
+  const deduped = dedupeWarnings([
+    warning('dup', 'advisory'), warning('dup', 'critical'), warning('dup', 'important'),
+    warning('other', 'advisory'),
+  ])
+  expect(deduped.map(w => [w.id, w.severity])).toEqual([['dup', 'critical'], ['other', 'advisory']])
 })

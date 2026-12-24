@@ -7,6 +7,7 @@ it('exports safe, distinct all-day events with exclusive ends and opt-in reminde
     { id: 'a b', title, start: '2028-02-28', end: '2028-02-29', url: 'https://nus.edu.sg/' },
     { id: 'a-b', title: 'Reversed', start: '2027-12-31', end: '2027-12-30', url: 'javascript:alert(1)' },
     { id: 'a~0020b', title: 'Literal escape', start: '2027-01-01' },
+    { id: '文☀', title: 'Unicode ID', start: '2027-01-01' },
     { id: 'a b', title: 'Duplicate', start: '2027-01-01' },
     { id: 'invalid', title: 'Impossible', start: '2027-02-29' },
     { id: 'overflow', title: 'No exclusive end', start: '9999-12-31' },
@@ -19,8 +20,8 @@ it('exports safe, distinct all-day events with exclusive ends and opt-in reminde
   expect(ics).not.toMatch(/Duplicate|javascript:|[^\r]\n/)
   expect(ics.replace(/\r\n /g, '')).toContain('SUMMARY:A\\, B\\; C\\\\D\\n' + '📚'.repeat(48))
   expect(ics.split('\r\n').every(line => Buffer.byteLength(line) <= 75)).toBe(true)
-  expect(new Set(ics.match(/^UID:.+/gm)).size).toBe(3)
-  expect(ics.match(/TRIGGER:-P1D/g)).toHaveLength(3)
+  expect(new Set(ics.match(/^UID:.+/gm)).size).toBe(4)
+  expect(ics.match(/TRIGGER:-P1D/g)).toHaveLength(4)
   expect(calendar(events)).not.toContain('BEGIN:VALARM')
 })
 
@@ -31,6 +32,7 @@ it('shares only ordered unique IDs and rejects malformed or oversized shortlists
     v: 1, ids: ['NTU', 'NUS', 'SMU'],
   })
   expect(readShare(url, ['NUS', 'NTU'])).toEqual(['NTU', 'NUS'])
+  expect(readShare(share(['université']), ['université'])).toEqual(['université'])
   expect(readShare(url, [])).toEqual([])
   const encode = (v: number, ids: unknown) => '#share=' + Buffer.from(JSON.stringify({ v, ids })).toString('base64url')
   expect(readShare('#share=!!!', [])).toBeNull()

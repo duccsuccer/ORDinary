@@ -30,7 +30,7 @@ try {
   assert.equal(ics.match(/BEGIN:VEVENT/g).length,8)
   assert(!ics.includes('20270203'))
   assert(ics.includes(route==='IB'?'20270218':'20270320'))
-  // Exercise shared interactions once, with a different route and theme for each.
+  // Exercise shared interactions once, with a different route for each.
   if(route==='A-Level'){
    await button('Progress').click()
    await page.locator('main select').first().selectOption('Reserved')
