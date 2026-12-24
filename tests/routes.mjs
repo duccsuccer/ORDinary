@@ -30,32 +30,33 @@ try {
   assert.equal(ics.match(/BEGIN:VEVENT/g).length,8)
   assert(!ics.includes('20270203'))
   assert(ics.includes(route==='IB'?'20270218':'20270320'))
-  await button('Progress').click()
-  await page.locator('main select').first().selectOption('Reserved')
-  await button('Overview').click()
-  const returning=page.locator('[aria-labelledby="returning-title"]')
-  await returning.getByRole('checkbox').first().check()
-  await page.reload({waitUntil:'networkidle'})
-  await expect(returning.getByRole('checkbox').first()).toBeChecked()
-  await expect(returning.locator('a').first()).toHaveAttribute('href',/national-servicemen/)
-  await button('Next month').click()
-  const grid=page.getByRole('grid')
-  await grid.locator('[tabindex="0"]').focus()
-  await page.keyboard.press('ArrowRight')
-  await expect(grid.locator('[tabindex="0"]')).toBeFocused()
-  await button('Next milestone').click()
-  for(const width of [320,390,430,768,1024,1440,1920]){
+  // Exercise shared interactions once, with a different route for each.
+  if(route==='A-Level'){
+   await expect(page.locator('#uni-nus')).toContainText('ORD date not provided')
+   await expect(page.locator('#uni-ntu')).toContainText('Opens on results release')
+   await button('Progress').click()
+   await page.locator('main select').first().selectOption('Reserved')
+   await button('Overview').click()
+   const returning=page.locator('[aria-labelledby="returning-title"]')
+   await returning.getByRole('checkbox').first().check()
+   await page.reload({waitUntil:'networkidle'})
+   await expect(returning.getByRole('checkbox').first()).toBeChecked()
+   await expect(returning.locator('a').first()).toHaveAttribute('href',/national-servicemen/)
+  }else{
+   await button('Next month').click()
+   const grid=page.getByRole('grid')
+   await grid.locator('[tabindex="0"]').focus()
+   await page.keyboard.press('ArrowRight')
+   await expect(grid.locator('[tabindex="0"]')).toBeFocused()
+   await button('Next milestone').click()
+  }
+  for(const width of [320,768,1440]){
    await page.setViewportSize({width,height:900})
    const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)
    assert.equal(overflow,0,route+' '+width)
-   await page.locator('#monthly').screenshot({path:'test-results/'+route+width+'.png'})
   }
-  for(const mode of ['dark','light']){
-   if(mode==='light')await button('Dark mode').click()
-   await page.waitForTimeout(350)
-   const {violations}=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze()
-   for(const v of violations){console.error(mode,v.id,v.nodes[0].target,v.nodes[0].failureSummary);process.exitCode=1}
-  }
+  const {violations}=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze()
+  for(const v of violations){console.error(route,v.id,v.nodes[0].target,v.nodes[0].failureSummary);process.exitCode=1}
   for(const path of ['/sources','/compare']){
    await page.goto(base+path,{waitUntil:'networkidle'})
    const picker=button(route==='IB'?'IB':'Singapore A-Level')

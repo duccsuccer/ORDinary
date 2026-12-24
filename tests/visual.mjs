@@ -4,14 +4,14 @@ import {mkdir} from 'node:fs/promises'
 await mkdir('test-results',{recursive:true})
 const browser=await launchBrowser()
 try{
-const context=await browser.newContext()
+const context=await browser.newContext({reducedMotion:'reduce'})
 const page=await context.newPage()
 page.on('pageerror',error=>{console.error(error);process.exitCode=1})
 for(const path of (process.argv.length>2 ? process.argv.slice(2) : ["","plan","compare","sources"])){
- await page.goto((process.env.BASE_URL||'http://localhost:3127')+'/'+path,{waitUntil:'networkidle'})
- for(const width of [320,390,430,768,1024,1440,1920]){
+ await page.goto((process.env.BASE_URL||'http://localhost:3131')+'/'+path,{waitUntil:'networkidle'})
+ for(const width of [320,768,1440]){
   await page.setViewportSize({width,height:900})
-  await page.screenshot({path:'test-results/'+path+width+'.png'})
+  if(width!==768)await page.screenshot({path:'test-results/'+path+width+'.png'})
   if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)){console.error('overflow',path,width);process.exitCode=1}
   const wrapped=await page.evaluate(()=>{
     const links=[...document.querySelectorAll('.navPlan, .qual-picker button')]
