@@ -4,7 +4,6 @@ import { Window } from 'happy-dom'
 type UiAction =
   | { kind: 'continue' }
   | { kind: 'primary' }
-  | { kind: 'back' }
   | { kind: 'edit' }
   | { kind: 'cancelEdit' }
   | { kind: 'fields'; text: string }
@@ -32,7 +31,8 @@ type Snap = {
   ordUnknown: boolean
   primaryLabel: string
   primaryDisabled: boolean
-  editVisible: boolean
+  cancelEditVisible: boolean
+  resetConfirmationVisible: boolean
   tab: string
   shareUrl: string
   shareChanged: boolean
@@ -118,7 +118,8 @@ function readSnap(app: App): Snap {
     ordUnknown: unknownInput?.checked ?? false,
     primaryLabel: text(primary),
     primaryDisabled: primary?.disabled ?? false,
-    editVisible: Boolean(buttonByText(['Edit answers'])),
+    cancelEditVisible: Boolean(buttonByText(['Back to my plan'])),
+    resetConfirmationVisible: Boolean(buttonByText(['Yes, clear everything'])),
     tab: Array.from(c.querySelectorAll('button[aria-current="page"]')).map(text)[0] ?? '',
     shareUrl: (c.querySelector('#share-url') as HTMLInputElement | null)?.value ?? '',
     shareChanged: text(c).includes('Your shortlist changed since that link was made.'),
@@ -159,9 +160,9 @@ const ws = host<App, UiAction, Snap, Snap>({
       const button = buttonByText(['See my plan', 'Save and view plan'])
       if (!button || button.disabled) throw new Error('Primary unavailable')
       await app.act(() => { button.click() })
-    } else if (action.kind === 'back') {
-      const button = buttonByText(['Back', 'Back to my plan'])
-      if (!button) throw new Error('Back unavailable')
+    } else if (action.kind === 'cancelEdit') {
+      const button = buttonByText(['Back to my plan'])
+      if (!button) throw new Error('Cancel edit unavailable')
       await app.act(() => { button.click() })
     } else if (action.kind === 'edit') {
       const button = buttonByText(['Edit answers'])
@@ -239,7 +240,7 @@ export default test<{ ui: UiAction }, { beforeEdit: Stored | null }, { w: typeof
     if (s.view === 'onboarding') {
       if (s.step === 2 && !s.primaryDisabled) out.push(choice({ ui: { kind: 'primary' } }, 2))
       if (s.step === 1 && !s.primaryDisabled) out.push(choice({ ui: { kind: 'continue' } }, 2))
-      if (s.editVisible) out.push(choice({ ui: { kind: 'cancelEdit' } }, 2))
+      if (s.cancelEditVisible) out.push(choice({ ui: { kind: 'cancelEdit' } }, 2))
       if (s.step === 2) {
         if (s.schools.length > 0) out.push(choice({ ui: { kind: 'clearSchools' } }))
         if (s.schools.length < 6) out.push(choice({ ui: { kind: 'selectAll' } }))
@@ -256,7 +257,8 @@ export default test<{ ui: UiAction }, { beforeEdit: Stored | null }, { w: typeof
       for (const value of ['overview', 'progress', 'share'] as const) out.push(choice({ ui: { kind: 'tab', value } }))
       if (s.tab === 'Share & data') {
         if (!s.shareUrl) out.push(choice({ ui: { kind: 'createShare' } }, 2))
-        out.push(choice({ ui: { kind: 'resetStart' } }))
+        if (s.resetConfirmationVisible) out.push(choice({ ui: { kind: 'resetConfirm' } }))
+        else out.push(choice({ ui: { kind: 'resetStart' } }))
       }
     }
     if (s.notice) out.push(choice({ ui: { kind: 'dismissNotice' } }))
@@ -286,6 +288,9 @@ export default test<{ ui: UiAction }, { beforeEdit: Stored | null }, { w: typeof
       expect(s.primaryDisabled, 'schools-allow-submit').toEqual(false)
     } else if (a.kind === 'createShare') {
       expect(/#share=[A-Za-z0-9_-]+$/.test(s.shareUrl), `share-link-created ${s.shareUrl}`).toEqual(true)
+    } else if (a.kind === 'resetStart') {
+      expect(s.resetConfirmationVisible, 'reset-requires-confirmation').toEqual(true)
+      expect(s.stored?.onboarded, 'reset-preserves-plan-until-confirmed').toEqual(true)
     } else if (a.kind === 'resetConfirm') {
       expect(s.view, 'reset-onboarding').toEqual('onboarding')
       expect(s.stored, 'reset-clears-storage').toEqual(null)

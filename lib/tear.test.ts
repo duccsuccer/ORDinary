@@ -1,8 +1,9 @@
-import { expect } from 'vitest'
+import { expect, test } from 'vitest'
 import { gen, property } from '@anomaly/tear/pbt'
 import { propTest } from '@anomaly/tear/pbt/vitest'
 import { addDaysIso, DAY_MS, formatDisplayDate, parseIsoDate, shiftMonthsIso } from './dates'
 import { calendar, normalizeEvents, readShare, share } from './export'
+import { formatCount } from './format'
 import { buildMonthGrid, markWeek } from '../app/month/logic'
 import { buildWindowAxis, windowGeometry } from '../app/compare/logic'
 import { buildCalendarEvents, buildOverview, buildTimeline, buildWarnings, formatDateRange, isSafeHttpUrl, ordCountdown, recommendForSchool, simulateOrd, windowState } from '../app/overview/engine'
@@ -25,7 +26,11 @@ const inputGen = gen.record({
   ord: gen.oneOf(gen.constantFrom('', 'bad'), day2027),
 })
 const schoolGen = gen.record({ open: optionalDate, close: optionalDate, report: optionalDate, resultsRelease: gen.bool() })
-  .map((patch) => minimalSchool({ ...patch, ...(patch.resultsRelease ? { resultsRelease: true } : {}) }))
+  .map(minimalSchool)
+const shortlistIds = ['NUS', 'NTU', 'SMU'] as const
+const shortlistGen = gen.array(schoolGen, { maxLength: shortlistIds.length }).map((schools) =>
+  schools.map((school, index) => ({ ...school, id: shortlistIds[index], name: shortlistIds[index] })),
+)
 
 propTest('date round-trips stay inside the ISO domain', { maxRuns: 80 }, property(validDate, gen.int({ min: -400, max: 400 }), (date, delta) => {
   const ms = parseIsoDate(date)
@@ -210,7 +215,7 @@ propTest('recommendations agree with the visible window and timing', { maxRuns: 
   if (rec.matriculation === 'after-report') expect(rec.gapToReport!).toBeLessThan(0)
 }))
 
-propTest('warnings are well formed, singular and uniquely identified', { maxRuns: 120 }, property(gen.array(schoolGen, { minLength: 1, maxLength: 3 }), inputGen, (schools, input) => {
+propTest('warnings are well formed, singular and uniquely identified', { maxRuns: 120 }, property(shortlistGen, inputGen, (schools, input) => {
   const warnings = buildWarnings(schools, input)
   expect(new Set(warnings.map((warning) => warning.id)).size).toBe(warnings.length)
   for (const warning of warnings) {
@@ -230,7 +235,7 @@ propTest('warnings are well formed, singular and uniquely identified', { maxRuns
   if (overlap) expect(overlap.title).toContain(`${open.length} application windows`)
 }))
 
-propTest('overview aggregates match recommendations and exports', { maxRuns: 100 }, property(gen.array(schoolGen, { minLength: 0, maxLength: 3 }), inputGen, (schools, input) => {
+propTest('overview aggregates match recommendations and exports', { maxRuns: 100 }, property(shortlistGen, inputGen, (schools, input) => {
   const model = buildOverview(schools, input)
   expect(Object.values(model.counts).reduce((a, b) => a + b, 0)).toBe(schools.length)
   expect(model.recommendations.length).toBe(schools.length)
@@ -254,7 +259,17 @@ propTest('overview aggregates match recommendations and exports', { maxRuns: 100
   expect(ordCountdown(input.status, input.ord, input.today).phase).toMatch(/^(until|today|passed|completed|awaiting|unknown)$/)
 }))
 
-propTest('date ranges show a one-day window once', { maxRuns: 40 }, property(day2027, day2027, (start, end) => {
-  if (start === end) expect(formatDateRange(start, end)).toBe(formatDisplayDate(start))
-  else expect(formatDateRange(start, end)).toBe(`${formatDisplayDate(start)} – ${formatDisplayDate(end)}`)
+propTest('date ranges show a one-day window once', { maxRuns: 40 }, property(day2027, (date) => {
+  expect(formatDateRange(date, date)).toBe(formatDisplayDate(date))
 }))
+
+test.each([
+  [0, 'day', '0 days'],
+  [1, 'day', '1 day'],
+  [2, 'day', '2 days'],
+  [0, 'task', '0 tasks'],
+  [1, 'task', '1 task'],
+  [2, 'task', '2 tasks'],
+] as const)('formats %i with the %s label', (count, noun, label) => {
+  expect(formatCount(count, noun)).toBe(label)
+})

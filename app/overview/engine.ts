@@ -2,6 +2,7 @@
 // No React, DOM, storage or network access. Dates are ISO YYYY-MM-DD
 // interpreted as calendar days in Singapore (UTC arithmetic, no DST).
 
+import { formatCount } from '../../lib/format'
 import type { Uni } from '../../lib/types'
 import type { CalendarEvent } from '../../lib/export'
 
@@ -511,7 +512,7 @@ export function buildWarnings(schools: Uni[], input: OverviewInput): Warning[] {
         warnings.push({
           id: `${id}:short-window`,
           severity: 'advisory',
-          title: `${id} has a short application window (${length + 1} ${length === 0 ? 'day' : 'days'})`,
+          title: `${id} has a short application window (${formatCount(length + 1, 'day')})`,
           what: `${name}'s application window runs from ${formatDisplayDate(open!)} to ${formatDisplayDate(close!)}.`,
           why: 'Short windows leave little room for documents, payments and corrections.',
           action: window === 'open' ? 'Check your documents and payment before the deadline.' : 'Prepare documents and payment before the window opens.',
