@@ -33,21 +33,40 @@ it('allows applications only inside the inclusive window with consistent NS date
 })
 
 it('detects ORD conflicts even when a change in reporting timing keeps the same advice', () => {
+  const before = JSON.stringify(nus)
   const sameDay = { ...input, ord: nus.report! }
   expect(recommendForSchool(nus, input).state).toBe('APPLY_AND_RESERVE')
+  expect(recommendForSchool(nus, input).reasoning).toContain('Confirm whether the place is reserved')
   expect(recommendForSchool({ ...nus, report: undefined }, input).state).toBe('CONFIRM_WITH_UNIVERSITY')
   expect(recommendForSchool(nus, sameDay)).toMatchObject({
     state: 'CONFIRM_WITH_UNIVERSITY', matriculation: 'same-day',
   })
+  expect(recommendForSchool(nus, sameDay).nextAction).toContain('late reporting')
+  const after = recommendForSchool(nus, { ...input, ord: '2028-05-01' })
+  expect(after).toMatchObject({ state: 'CONFIRM_WITH_UNIVERSITY', matriculation: 'after-report' })
+  expect(after.reasoning).toContain('2027 intake')
+  expect(after.reasoning).toContain('not guaranteed')
+  expect(after.reasoning).toContain('reservation and reconfirmation')
+  expect(after.reasoning).not.toContain('promised')
+  const closed = recommendForSchool(nus, { ...input, ord: '2028-05-01', today: '2027-06-01' })
+  expect(closed.state).toBe('WAIT_FOR_NEXT_CYCLE')
+  expect(closed.reasoning).toContain('2027 intake')
+  expect(closed.reasoning).not.toContain('promised')
   const sim = simulateOrd([nus], sameDay, '2028-05-01')
   expect(sim).toMatchObject({ changedCount: 1, conflicts: 1 })
   expect(sim.items[0]).toMatchObject({ whatIfState: 'CONFIRM_WITH_UNIVERSITY', gapToReport: -273 })
   expect(sim.items[0].whatIfNextAction).toContain('change of enrolment year')
+  expect(sim.summary).toContain('1 of 1 recommendation changes')
+  const same = simulateOrd([nus, { ...nus, id: 'NTU', name: 'NTU' }], input, '2027-07-01')
+  expect(same.changedCount).toBe(0)
+  expect(same.summary).toContain('All 2 recommendations stay the same')
+  expect(simulateOrd([], input, '2028-05-01').summary).toBe('No universities selected to compare.')
   const sources = nus.sources.map(s => ({ ...s, url: 'https://notnus.edu.sg/' }))
   expect(recommendForSchool({ ...nus, sources }, { ...input, ord: '2028-05-01' }).nextAction)
     .not.toContain('change of enrolment year')
   expect(simulateOrd([nus], input, input.today).items[0].whatIfState).toBe('APPLY_NOW')
   expect(simulateOrd([nus], input, '2028-02-30').valid).toBe(false)
+  expect(JSON.stringify(nus)).toBe(before)
 })
 
 it('excludes malformed windows from advice, timelines, comparisons and calendar exports', () => {
@@ -125,6 +144,10 @@ it('drops unsafe source links and out-of-range source indices', () => {
 
 it('opens the timeline on today, the next available year, or the nearest edge', () => {
   const timeline = buildTimeline([nus], input)
+  expect(timeline.map(year => year.year)).toEqual([2026, 2027])
+  expect(timeline[0].bars[0]).toMatchObject({ clippedStart: false, clippedEnd: true })
+  expect(timeline[1].bars[0]).toMatchObject({ clippedStart: true, clippedEnd: false })
+  expect(timeline[1].milestones.map(m => m.kind)).toEqual(['deadline', 'ord', 'report'])
   expect(defaultTimelineYear(timeline, input.today)).toBe(Number(input.today.slice(0, 4)))
   expect(defaultTimelineYear(timeline, '2025-06-01')).toBe(timeline[0].year)
   expect(defaultTimelineYear(timeline, '2029-06-01')).toBe(timeline.at(-1)!.year)

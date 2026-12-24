@@ -32,6 +32,8 @@ try {
   assert(ics.includes(route==='IB'?'20270218':'20270320'))
   // Exercise shared interactions once, with a different route for each.
   if(route==='A-Level'){
+   await expect(page.locator('#uni-nus')).toContainText('ORD date not provided')
+   await expect(page.locator('#uni-ntu')).toContainText('Opens on results release')
    await button('Progress').click()
    await page.locator('main select').first().selectOption('Reserved')
    await button('Overview').click()
