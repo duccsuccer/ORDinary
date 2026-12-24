@@ -8,6 +8,7 @@ import Opportunities from '../Opportunities'
 import QualificationPicker from '../QualificationPicker'
 import {schoolsFor,type Route} from '../../lib/qualifications'
 import { applicationWindow } from '../../lib/dates'
+import { formatCount } from '../../lib/format'
 import type { Uni } from '../../lib/types'
 import { buildWindowAxis, feeFacts, formatDay, groupTopics, windowGeometry } from './logic'
 import styles from './compare.module.css'
@@ -163,7 +164,7 @@ export default function ComparePage() {
                               <span className={styles.windowRange}>
                                 {close
                                   ? `${open ? formatDay(open) : 'Results release'} → ${formatDay(close)}${
-                                      geometry?.days ? ` · ${geometry.days} days` : ''
+                                      geometry?.days ? ` · ${formatCount(geometry.days, 'day')}` : ''
                                     }`
                                   : 'Window not published'}
                               </span>

@@ -8,6 +8,7 @@ import {schoolsFor,type Route} from '../../lib/qualifications'
 import type { Uni } from '../../lib/types'
 import { applicationWindow, isValidIsoDate as isIsoDate } from '../../lib/dates'
 import { safeHttpUrl as safeHref } from '../../lib/export'
+import { formatCount } from '../../lib/format'
 import styles from './sources.module.css'
 
 
@@ -173,7 +174,7 @@ export default function SourcesPage() {
                         <Coverage ok={row.windowOk} detail={row.windowText} />
                         <Coverage ok={row.reportOk} detail={row.reportText} />
                         <Coverage ok={row.factsOk} detail={`${row.facts.length} recorded`} />
-                        <Coverage ok={row.docsOk} detail={`${row.docs.length} tasks`} />
+                        <Coverage ok={row.docsOk} detail={formatCount(row.docs.length, 'task')} />
                         <Coverage ok={row.sources.length > 0} detail={`${row.sources.length} listed`} />
                       </tr>
                     ))}

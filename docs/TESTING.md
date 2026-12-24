@@ -1,6 +1,6 @@
 # Gates
 
-`pnpm test` covers the planning engine, month calendar, comparison logic, progress schema, route data, export and sharing. `pnpm lint` runs ESLint. Run `pnpm build` and then `pnpm check` sequentially because the build regenerates TypeScript inputs in `.next/types`.
+`pnpm test` covers the planning engine, month calendar, comparison logic, progress schema, route data, export and sharing; it also runs the Tear property tests in `lib/tear.test.ts`. `pnpm test:tear` runs the Tear model tests in `tests/tear/*.tear.ts` (requires Bun on PATH; the models mount the real React components through happy-dom). `pnpm lint` runs ESLint. Run `pnpm build` and then `pnpm check` sequentially because the build regenerates TypeScript inputs in `.next/types`.
 
 See [Planner invariants](INVARIANTS.md) for the Z3 proofs, their assumptions, counterexamples and commands. Use a production preview on port 3131 for the browser suites.
 

@@ -2,6 +2,7 @@
 // No React, DOM, storage or network access. Dates are ISO YYYY-MM-DD
 // interpreted as calendar days in Singapore (UTC arithmetic, no DST).
 
+import { formatCount } from '../../lib/format'
 import type { Uni } from '../../lib/types'
 import type { CalendarEvent } from '../../lib/export'
 
@@ -146,7 +147,7 @@ const NS_FACT_RE = /national service|\bns\b|nsmen|\bord\b|reserv|matriculat|disr
 
 export function formatDateRange(start: string | null | undefined, end: string | null | undefined): string {
   if (isValidIsoDate(start) && isValidIsoDate(end)) {
-    return `${formatDisplayDate(start)} – ${formatDisplayDate(end)}`
+    return start === end ? formatDisplayDate(start) : `${formatDisplayDate(start)} – ${formatDisplayDate(end)}`
   }
   if (isValidIsoDate(start)) return `Opens ${formatDisplayDate(start)}`
   if (isValidIsoDate(end)) return `Closes ${formatDisplayDate(end)}`
@@ -511,7 +512,7 @@ export function buildWarnings(schools: Uni[], input: OverviewInput): Warning[] {
         warnings.push({
           id: `${id}:short-window`,
           severity: 'advisory',
-          title: `${id} has a short application window (${length + 1} days)`,
+          title: `${id} has a short application window (${formatCount(length + 1, 'day')})`,
           what: `${name}'s application window runs from ${formatDisplayDate(open!)} to ${formatDisplayDate(close!)}.`,
           why: 'Short windows leave little room for documents, payments and corrections.',
           action: window === 'open' ? 'Check your documents and payment before the deadline.' : 'Prepare documents and payment before the window opens.',
