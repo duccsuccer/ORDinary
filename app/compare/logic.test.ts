@@ -11,4 +11,5 @@ it('plots the final day of a leap month and excludes invalid or disjoint ranges'
   expect(windowGeometry('2028-02-29', '2028-02-01', axis)).toBeNull()
   expect(windowGeometry('2028-01-01', '2028-01-10', axis)).toBeNull()
   expect(windowGeometry('2028-02-00', '2028-02-12', axis)).toBeNull()
+  expect(windowGeometry(undefined, undefined, axis)).toBeNull()
 })

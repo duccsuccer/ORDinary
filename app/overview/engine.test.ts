@@ -2,7 +2,10 @@ import { expect, it } from 'vitest'
 import { universities } from '../../lib/data'
 import { addDaysIso } from '../../lib/dates'
 import { buildWindowAxis } from '../compare/logic'
-import { buildOverview, buildWarnings, dedupeWarnings, recommendForSchool, simulateOrd, type Warning } from './engine'
+import {
+  buildCalendarEvents, buildOverview, buildTimeline, buildWarnings, defaultTimelineYear, dedupeWarnings,
+  getEvidence, getNsFacts, getSource, getSourceUrl, recommendForSchool, simulateOrd, type Warning,
+} from './engine'
 
 const nus = universities.find(s => s.id === 'NUS')!
 const input = { status: 'Serving', today: '2027-01-10', ord: '2027-08-01' }
@@ -101,4 +104,29 @@ it('flags NS and reporting conflicts and keeps the highest duplicate severity', 
     warning('other', 'advisory'),
   ])
   expect(deduped.map(w => [w.id, w.severity])).toEqual([['dup', 'critical'], ['other', 'advisory']])
+})
+
+it('drops unsafe source links and out-of-range source indices', () => {
+  const unsafe = {
+    ...nus,
+    sources: [{ ...nus.sources[0], url: 'javascript:alert(1)' }],
+    windowSource: 0,
+    reportSource: 0,
+    facts: [{ label: 'ORD', text: 'National Service ORD', source: 0 }],
+  }
+  expect(getSourceUrl(unsafe, 0)).toBeUndefined()
+  expect(getSource(unsafe, 2)).toBeNull()
+  expect(getEvidence(unsafe)).toEqual([])
+  expect(getNsFacts(unsafe)[0].url).toBeUndefined()
+  const events = buildCalendarEvents([unsafe], input)
+  expect(events.length).toBeGreaterThan(0)
+  expect(events.every(event => event.url === undefined)).toBe(true)
+})
+
+it('opens the timeline on today, the next available year, or the nearest edge', () => {
+  const timeline = buildTimeline([nus], input)
+  expect(defaultTimelineYear(timeline, input.today)).toBe(Number(input.today.slice(0, 4)))
+  expect(defaultTimelineYear(timeline, '2025-06-01')).toBe(timeline[0].year)
+  expect(defaultTimelineYear(timeline, '2029-06-01')).toBe(timeline.at(-1)!.year)
+  expect(defaultTimelineYear([], input.today)).toBeNull()
 })
