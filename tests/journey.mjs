@@ -1,7 +1,8 @@
-import {chromium,expect} from '@playwright/test'
+import {expect} from '@playwright/test'
+import {launchBrowser} from './browser.mjs'
 import assert from 'node:assert/strict'
 import AxeBuilder from '@axe-core/playwright'
-const browser = await chromium.launch({channel:process.env.CHROME_CHANNEL||'chrome'})
+const browser = await launchBrowser()
 try{
  const context=await browser.newContext({viewport:{width:390,height:850},timezoneId:'Asia/Singapore'})
  const page=await context.newPage()
@@ -61,9 +62,9 @@ try{
  await expect(page.getByRole('checkbox').first()).toBeChecked()
  await expect(page.locator('main textarea').first()).toHaveValue('personal note')
  await button('Dark mode').click()
- await inspect('tracker-dark')
+ await inspect('tracker-light')
  await button('Overview').click()
- await inspect('overview-dark')
+ await inspect('overview-light')
  await button('Share plan').click()
  await button('Create share link').click()
  await inspect('sharing')

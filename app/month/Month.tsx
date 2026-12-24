@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type Keyboard
 import { CalendarDays, ChevronLeft, ChevronRight, ExternalLink, Flag } from 'lucide-react'
 import type { CalendarEvent } from '../../lib/export'
 import {
-  KIND_LABELS, WEEKDAYS, addDays, buildMonthGrid, describeDay, dotSummary, eventKind,
+  KIND_LABELS, WEEKDAYS, addDays, buildMonthGrid, describeDay, dotSummary, eventGroup, eventKind,
   eventsOnDay, filterEvents, formatDayLabel, formatRange, isValidIso, markWeek,
   monthLabel, monthOf, nextMilestone, normalizeEvents, shiftMonth, uniqueGroups,
   uniqueKinds, weekdayIndex, type EventKind,
@@ -103,21 +103,21 @@ export default function Month({ events, today }: MonthProps) {
       <div className={css.toolbar}>
         <div className={css.monthNav} role="group" aria-label="Month selector">
           <button type="button" className={css.iconButton} aria-label="Previous month" onClick={() => stepMonth(-1)}>
-            <ChevronLeft aria-hidden="true" size={18} />
+            <ChevronLeft aria-hidden="true" size={16} />
           </button>
           <h3 className={css.monthLabel} aria-live="polite">{label}</h3>
           <button type="button" className={css.iconButton} aria-label="Next month" onClick={() => stepMonth(1)}>
-            <ChevronRight aria-hidden="true" size={18} />
+            <ChevronRight aria-hidden="true" size={16} />
           </button>
         </div>
         <div className={css.jumps}>
           <button type="button" className={css.jumpButton} disabled={!validToday}
             onClick={() => validToday && goTo(validToday)}>
-            <CalendarDays aria-hidden="true" size={15} /> Today
+            <CalendarDays aria-hidden="true" size={16} /> Today
           </button>
           <button type="button" className={css.jumpButton} disabled={!milestone}
             onClick={() => milestone && goTo(milestone.date)}>
-            <Flag aria-hidden="true" size={15} /> Next milestone
+            <Flag aria-hidden="true" size={16} /> Next milestone
           </button>
         </div>
       </div>
@@ -156,7 +156,9 @@ export default function Month({ events, today }: MonthProps) {
                   <span className={css.marks} style={{ '--lanes': week.lanes } as CSSProperties} aria-hidden="true">
                     {cell.segments.map((segment) => (
                       <span key={segment.event.id} className={css.seg} data-kind={eventKind(segment.event)}
-                        data-start={segment.starts} data-end={segment.ends} style={{ gridRow: segment.lane + 1 }} />
+                        data-start={segment.starts} data-end={segment.ends} style={{ gridRow: segment.lane + 1 }}>
+                        {(segment.starts || cell.date===week.dates[0]) && <span>{eventGroup(segment.event)}</span>}
+                      </span>
                     ))}
                     <span className={css.dots} style={{ gridRow: week.lanes + 1 }}>
                       {dots.shown.map((item) => <i key={item.id} className={css.dot} data-kind={eventKind(item)} />)}
@@ -170,20 +172,20 @@ export default function Month({ events, today }: MonthProps) {
         ))}
       </div>
 
-      <div className={css.details} aria-live="polite">
+      <div className={css.details} key={selected} aria-live="polite">
         <p className={css.detailsHead}>
           <strong>{selected ? formatDayLabel(selected) : 'Selected day'}</strong>
           <span>{selected ? `${selectedEvents.length} event${selectedEvents.length === 1 ? '' : 's'}` : 'Choose a day'}</span>
         </p>
         {selected && selectedEvents.length > 0 ? (
-          <ul className={css.list}>
+          <ul className={css.list} tabIndex={0} aria-label="Events for selected date">
             {selectedEvents.map((item) => (
               <li key={item.id} className={css.item} data-kind={eventKind(item)}>
                 <strong>{item.title}</strong>
                 <span className={css.dates}>{formatRange(item.start, item.end)}</span>
                 {item.url ? (
                   <a href={item.url} target="_blank" rel="noopener noreferrer">
-                    Official link <ExternalLink aria-hidden="true" size={13} />
+                    Official link <ExternalLink aria-hidden="true" size={16} />
                   </a>
                 ) : null}
               </li>

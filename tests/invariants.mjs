@@ -1,8 +1,9 @@
-import { chromium, expect } from '@playwright/test'
+import { expect } from '@playwright/test'
+import {launchBrowser} from './browser.mjs'
 import assert from 'node:assert/strict'
 
 const base = process.env.BASE_URL || 'http://localhost:3131'
-const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || 'chrome' })
+const browser = await launchBrowser()
 const failures = []
 async function scenario(name, test, setup) {
   const page = await browser.newPage({ timezoneId: 'America/Los_Angeles' })
