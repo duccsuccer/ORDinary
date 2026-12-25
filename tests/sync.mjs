@@ -79,9 +79,15 @@ async function conflict(page,cloud,local,load,expectedCloud){
     await button(page,'Back to my plan').click(); await expect(page.getByText('Your university plan',{exact:true})).toBeVisible()
   }
   let resolved
-  if(load){ await button(page,'Load newer cloud plan').click(); resolved=expectedCloud }
+  if(load){
+    await page.route('**/api/sync/pull',async route=>{ await new Promise(resolve=>setTimeout(resolve,400)); await mock.handle(route,'A') })
+    await button(page,'Load newer cloud plan').click()
+    await expect(button(page,'Load newer cloud plan')).toBeDisabled(); await expect(button(page,"Keep this device's plan")).toBeDisabled()
+    resolved=expectedCloud
+  }
   else{ await button(page,"Keep this device's plan").click(); resolved=local }
-  await expect(alert).toBeHidden(); await button(page,'Progress').click(); await expect(note(page)).toHaveValue(resolved)
+  await expect(alert).toBeHidden(); if(load) await page.unroute('**/api/sync/pull')
+  await button(page,'Progress').click(); await expect(note(page)).toHaveValue(resolved)
   await share(page); await expect(button(page,'Rotate sync link')).toBeEnabled()
   if(!load){ await expect.poll(rev).toBeGreaterThan(revision); await expect.poll(()=>mock.rows.get(id)?.ciphertext).not.toBe(cloud.ciphertext) }
 }
@@ -165,10 +171,21 @@ try{
   expect(deletion?.body?.sync_id).toBe(oldId); expect(deletion?.headers['if-match']).toBe(`"${oldRevision}"`)
   if(await button(pageA,'Show Private Sync Link').isVisible()) await button(pageA,'Show Private Sync Link').click()
   await expect(syncInput).toBeVisible(); await expect.poll(()=>syncInput.inputValue()).not.toBe(linkA)
-  const linkNew=await syncInput.inputValue(), secretNew=new URLSearchParams(new URL(linkNew).hash.slice(1)).get('sync')
+  let linkNew=await syncInput.inputValue(), secretNew=new URLSearchParams(new URL(linkNew).hash.slice(1)).get('sync')
   assert.ok(secretNew); assert.notEqual(secretNew,secretA); await expect(pageA.locator('#sync-heading')).toBeVisible(); await expect(qr).toBeVisible()
   await expect.poll(()=>syncStore(pageA)).not.toContain(secretA)
   expect(await syncStore(pageA)).toContain(secretNew); expect(await plan(pageA)).not.toContain(secretNew)
+  // Second rotate: old row deleted elsewhere returns 409; only the new link remains active.
+  const previousSecret=secretNew, secondOldId=id
+  await pageA.route('**/api/sync/delete',async route=>{ const {sync_id}=route.request().postDataJSON(); mock.rows.delete(sync_id); await route.fulfill({status:409,contentType:'application/json',body:'{"error":"conflict"}'}) })
+  await button(pageA,'Rotate sync link').click()
+  await expect(pageA.getByText('The old sync copy was already deleted elsewhere, so only the new link is active.')).toBeVisible()
+  expect(mock.rows.has(secondOldId)).toBe(false); await expect.poll(()=>mock.rows.size).toBe(1)
+  id=[...mock.rows.keys()][0]; assert.notEqual(id,secondOldId); await expect.poll(rev).toBe(1)
+  await pageA.unroute('**/api/sync/delete')
+  await expect.poll(()=>syncInput.inputValue()).not.toBe(linkNew)
+  linkNew=await syncInput.inputValue(); secretNew=new URLSearchParams(new URL(linkNew).hash.slice(1)).get('sync'); assert.ok(secretNew)
+  await expect.poll(()=>syncStore(pageA)).toContain(secretNew); expect(await syncStore(pageA)).not.toContain(previousSecret)
   // Old device B cannot recreate the deleted row by focusing or editing.
   const newRow={...mock.rows.get(id)}, pushesB=mock.requests.filter(request=>request.label==='B'&&request.endpoint==='push').length
   await focus(pageB); await expect(pageB.getByText(/Cloud copy deleted/)).toBeVisible()
@@ -209,6 +226,14 @@ try{
   await share(pageM); await expect(button(pageM,'Sync across devices')).toBeVisible(); await expect(pageM.locator('#sync-url')).toHaveCount(0)
   expect(await syncStore(pageM)).toBeNull(); expect(mock.requests.filter(request=>request.label==='M'&&request.endpoint!=='status')).toHaveLength(0)
   expect(await pageM.evaluate(secret=>Object.keys(localStorage).some(key=>localStorage.getItem(key)?.includes(secret)),secretA)).toBe(false)
+  // Blocked local saving prevents enabling sync with an honest status and no upload.
+  await failWrites(pageM,'ordinary.plan.v1')
+  await button(pageM,'Progress').click(); await expect(note(pageM)).toBeVisible(); await note(pageM).fill(INCOMING_PREV)
+  await expect(pageM.getByText(/Local saving failed/)).toBeVisible()
+  await share(pageM); await button(pageM,'Sync across devices').click()
+  await expect(pageM.getByText('Resolve the saving warning or finish editing before turning on sync.')).toBeVisible()
+  expect(await syncStore(pageM)).toBeNull(); expect(mock.requests.filter(request=>request.label==='M'&&!['status','pull'].includes(request.endpoint))).toHaveLength(0)
+  await pageM.reload(); await expect(pageM.getByText('Your university plan',{exact:true})).toBeVisible()
   // Quota failure on plan storage during focus pull keeps local plan and sync revision.
   const pageD=await openAt(linkNew,'D'); await expect(pageD.getByText('Your university plan',{exact:true})).toBeVisible(); await expect.poll(()=>plan(pageD)).toContain(A_KEEP)
   await button(pageD,'Progress').click(); await expect(note(pageD)).toHaveValue(A_KEEP)
@@ -308,6 +333,15 @@ try{
   await expect.poll(()=>plan(pageS)).toContain(QUOTA_CLOUD); await expect.poll(()=>syncStore(pageS)).toContain(secretNew)
   await expect(pageS.getByText('Your university plan',{exact:true})).toBeVisible(); await share(pageS)
   await expect(button(pageS,'Rotate sync link')).toBeVisible(); await expect(button(pageS,'Unlink this device')).toBeVisible()
+  // Deleting the cloud copy clears a recovery conflict without persisting recovery on the deleted record.
+  await pageJ.evaluate(({invalidPlan,meta})=>{ localStorage.setItem('ordinary.plan.v1',invalidPlan); localStorage.setItem('ordinary.sync.v1',JSON.stringify({...meta,pending:true,recovery:true})) },{invalidPlan,meta:JSON.parse(await syncStore(pageJ))})
+  const jStatus=pageJ.waitForResponse(response=>new URL(response.url()).pathname==='/api/sync/status')
+  await pageJ.reload(); await expect(recoveryPrompt).toBeVisible(); await jStatus
+  mock.rows.delete(id); await focus(pageJ); await expect(recoveryPrompt).toBeHidden(); await expect(pageJ.getByText(/Cloud copy deleted/)).toBeVisible()
+  expect(JSON.parse(await syncStore(pageJ)).recovery).toBeUndefined()
+  await pageJ.reload(); await expect(recoveryPrompt).toHaveCount(0); await expect(pageJ.getByText(/Cloud copy deleted/)).toBeVisible()
+  if(await button(pageJ,'Continue').isVisible().catch(()=>false)){ await button(pageJ,'Continue').click(); await button(pageJ,'See my plan').click() }
+  await expect(pageJ.getByText('Your university plan',{exact:true})).toBeVisible(); await share(pageJ); await expect(button(pageJ,'Unlink this device')).toBeVisible()
   // Request privacy and encryption metadata.
   const pushes=mock.requests.filter(request=>request.endpoint==='push')
   for(const push of pushes){

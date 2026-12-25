@@ -702,10 +702,10 @@ export default function Workspace() {
               <span>This device and your synced copy have different changes. Choose which plan to keep before syncing continues.</span>
             </span>
             <div className={styles.btnRow}>
-              <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={() => sync.loadCloud()}>
+              <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={() => sync.loadCloud()} disabled={sync.busy}>
                 Load newer cloud plan
               </button>
-              <button type="button" className={styles.btn} onClick={() => sync.keepLocal()}>
+              <button type="button" className={styles.btn} onClick={() => sync.keepLocal()} disabled={sync.busy}>
                 Keep this device&apos;s plan
               </button>
             </div>

@@ -46,7 +46,7 @@ function createSync(set: Setters, initialPlan: PlanState) {
   let active: 'pull' | 'push' | 'task' | null = null
   let opCtrl: AbortController | null = null, statusCtrl: AbortController | null = null
   let meta: Meta | null = null, deleted = false, conflictRev: number | null = null
-  let paused = false, serverOn = false, statusDone = false, statusFailed = false, retryQueued = false, wasBlocked = false
+  let paused = false, serverOn = false, statusDone = false, statusFailed = false, retryQueued = false, recoveryCheckQueued = false, wasBlocked = false
   let incoming: string | null = null, initialFor: string | null = null, seenJson: string | null = null, cloudJson: string | null = null
   const cryptoOk = typeof crypto !== 'undefined' && Boolean(crypto.subtle)
 
@@ -148,7 +148,7 @@ function createSync(set: Setters, initialPlan: PlanState) {
 
   function markDeleted(m: Meta) {
     if (meta?.secret !== m.secret) return
-    saveMeta(m, { ...m, pending: false })
+    saveMeta(m, { secret: m.secret, revision: m.revision, pending: false })
     if (started) set.revision(0) // Hide link/QR without changing stored revision; unlink stays available.
     deleted = true
     clearTimer(); showConflict(null)
@@ -274,6 +274,13 @@ function createSync(set: Setters, initialPlan: PlanState) {
     if (!started || paused || !props.ready) return
     const unblocked = wasBlocked && !props.blocked
     wasBlocked = props.blocked
+    if (recoveryCheckQueued && statusDone) {
+      recoveryCheckQueued = false
+      if (serverOn && meta?.recovery && conflictRev === -1 && !props.blocked && !deleted && active === null) {
+        checkRecoveryDeleted()
+        return
+      }
+    }
     if (incoming) {
       if (statusDone && !statusFailed && !serverOn) { incoming = null; set.status('Sync is not enabled on this server.'); return }
       if (statusFailed) { set.status('Could not check sync availability. Will retry on focus or when online.'); return }
@@ -326,9 +333,28 @@ function createSync(set: Setters, initialPlan: PlanState) {
     tick()
   }
 
+  function checkRecoveryDeleted(): void {
+    if (active !== null || !meta?.recovery || conflictRev !== -1 || props.blocked || deleted || !serverOn || !props.ready) return
+    run('task', async (g, signal) => {
+      const m = meta
+      if (!m) return
+      const pulled = await pullRow(m.secret, signal)
+      if (!alive(g, m.secret) || !meta) return
+      if (pulled.status === 404) markDeleted(m)
+    })
+  }
   function retryPull(wantPull: boolean) {
     if (!started || paused) return
-    if (statusFailed || !statusDone) { if (meta?.pending && conflictRev === null) retryQueued = true; void fetchStatus(); return }
+    if (statusFailed || !statusDone) {
+      if (wantPull && meta?.recovery && conflictRev === -1) recoveryCheckQueued = true
+      if (meta?.pending && conflictRev === null) retryQueued = true
+      void fetchStatus()
+      return
+    }
+    if (wantPull && meta?.recovery && conflictRev === -1 && !props.blocked && !deleted && active === null && serverOn && props.ready) {
+      checkRecoveryDeleted()
+      return
+    }
     if (!serverOn || !props.ready || props.blocked || incoming || !meta || deleted || conflictRev !== null) return
     if (active !== null) { if (meta.pending) retryQueued = true; return }
     if (meta.pending) schedulePush(0)
@@ -377,7 +403,8 @@ function createSync(set: Setters, initialPlan: PlanState) {
     },
     tick,
     enable() {
-      if (!started || paused || !cryptoOk || meta || !serverOn || !props.ready || props.blocked) return
+      if (!started || paused || !cryptoOk || meta || !serverOn || !props.ready) return
+      if (props.blocked) { set.status('Resolve the saving warning or finish editing before turning on sync.'); return }
       halt(); showConflict(null); deleted = false
       run('task', async (g, signal) => {
         const secret = newSecret()
@@ -439,7 +466,11 @@ function createSync(set: Setters, initialPlan: PlanState) {
         const del = await call('/api/sync/delete', { sync_id: oldId }, signal, undefined, { 'If-Match': `"${m.revision}"` })
         if (!alive(g, nextSecret)) return
         if (del.status === 409) {
-          set.status('Old link changed elsewhere, so its copy was left intact and is still active. New link is active; both copies were preserved.')
+          const pulled = await pullRow(m.secret, signal)
+          if (!alive(g, nextSecret)) return
+          set.status(pulled.status === 404
+            ? 'The old sync copy was already deleted elsewhere, so only the new link is active.'
+            : 'Old link changed elsewhere, so its copy was left intact and is still active. New link is active; both copies were preserved.')
           if (nextMeta.pending && !props.blocked) schedulePush(DEBOUNCE)
           return
         }
