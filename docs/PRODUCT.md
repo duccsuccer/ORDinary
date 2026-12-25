@@ -1,2 +1,4 @@
 # ORDinary
-From enlistment to enrolment. Enter ORD or skip, pick local polytechnic diploma, Singapore A-Level or IB destinations, and see actions and evidence in 30 seconds. Track locally, view the multi-year timeline and monthly calendar, run what-if scenarios, export deadlines to calendar, and get returning-NSman checklists for accepted/reserved places. Local-first, no accounts, AY2027/28.
+Students serving National Service should reach a next action and its evidence in 30 seconds, even without an ORD date. Never infer eligibility or promise an intake. Flag uncertain reporting or service dates and direct students to admissions.
+
+Only AY2027/28 has been reviewed. If another cycle is added, use one source for the selected cycle across views and exports.

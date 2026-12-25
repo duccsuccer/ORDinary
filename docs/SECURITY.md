@@ -1,2 +1,4 @@
 # Trust boundaries
-Validate local state, imports and fragments. Share only university IDs. No analytics or identity documents. `next.config.mjs` sets CSP, no-referrer, nosniff, frame denial and restrictive permissions; external source links are restricted to official http(s) domains and opened with `rel="noopener noreferrer"`. Local backups are size-capped and schema-validated before restore; recoverable corrupted storage is quarantined separately. No file uploads or server-side personal data.
+Keep plans on the device. No accounts, analytics, identity documents, file uploads, third-party browser resources or server-side personal data.
+
+Treat storage, backups and URL fragments as untrusted. Preserve recoverable data before overwriting it. Keep [response protections](../next.config.mjs) in force and prevent external links from exposing the opener or referrer.

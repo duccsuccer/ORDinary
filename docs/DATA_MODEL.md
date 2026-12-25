@@ -1,4 +1,0 @@
-# Shared contract
-Root `lib/types.ts` exports `Uni`. `lib/a.ts` and `lib/b.ts` each import type `{ Uni }` from `./types` and export the polytechnic batches; `lib/routesA.ts` and `lib/routesB.ts` export A-Level and IB batches with the same shape. All cover AY2027/28.
-
-ISO calendar dates only. `sources` are indexed from 0; facts, documents, `windowSource` and `reportSource` reference a source index. `open` may be omitted with `resultsRelease: true` where the opening day depends on results release; `close` is still required. `lib/qualifications.ts` attaches only institution-wide NS policies and reporting milestones across qualifications. No confirmed NS policies without integration review. `lib/data.test.ts` validates coverage, source domains, evidence, source indexes, dates and conditional openings.

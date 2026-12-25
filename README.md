@@ -7,6 +7,6 @@ A local-first Singapore admissions planner for local polytechnic diploma, Singap
 Use Node 24 and pnpm 10.34.10. Run `pnpm install --frozen-lockfile`, then `pnpm dev`. No secrets or accounts required.
 
 ## Checks
-Run `pnpm test`, `pnpm check`, `pnpm lint` and `pnpm build`. Run `pnpm validate` to check dataset coverage and source links. Browser checks live in `tests/`: `journey.mjs`, `routes.mjs` and `visual.mjs` expect a production preview on port 3131. Review dates manually against the linked pages before release.
+See [testing](docs/TESTING.md), [evidence review](docs/RESEARCH_PROTOCOL.md) and the [release checklist](docs/DEPLOYMENT.md).
 
 Read docs and .swarm for decisions, verified scope and limitations. No affiliation with the universities.
