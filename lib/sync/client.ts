@@ -258,7 +258,7 @@ function createSync(set: Setters, initialPlan: PlanState) {
         }
         if (!alive(g, m.secret) || !meta) return
         if (meta.revision !== rev0 || meta.pending || JSON.stringify(props.plan) !== json0) return
-        if (plain === json0) { set.status('Up to date.'); return }
+        if (plain === json0) { cloudJson = json0; seenJson = json0; set.status('Up to date.'); return }
         if (!saveMeta(meta, { ...meta, pending: true })) return
         schedulePush(0)
         set.status('Found unsynced local changes; uploading them.')
@@ -283,6 +283,9 @@ function createSync(set: Setters, initialPlan: PlanState) {
     }
   }
 
+  function resumeStrandedPush() {
+    if (meta?.pending && !props.blocked && conflictRev === null && !deleted && !paused) schedulePush(DEBOUNCE)
+  }
   function startIncoming(): boolean {
     const secret = incoming
     if (!secret || paused) return false
@@ -293,9 +296,9 @@ function createSync(set: Setters, initialPlan: PlanState) {
         const res = await call('/api/sync/pull', { sync_id }, signal)
         if (!alive(g)) return
         if (res.status === 0 || res.status === 429 || res.status >= 500) { incomingRetry = false; set.status('Could not reach sync right now. Try again shortly.'); return }
-        if (res.status === 404) { incoming = null; set.status('No cloud plan exists for that sync link. Nothing was changed.'); return }
+        if (res.status === 404) { incoming = null; set.status('No cloud plan exists for that sync link. Nothing was changed.'); resumeStrandedPush(); return }
         const row = res.status >= 200 && res.status < 300 ? asRow(res.data) : null
-        if (!row || row.schema_version !== SCHEMA_VERSION) { incoming = null; set.status('That sync link has no readable cloud plan. Nothing was changed.'); return }
+        if (!row || row.schema_version !== SCHEMA_VERSION) { incoming = null; set.status('That sync link has no readable cloud plan. Nothing was changed.'); resumeStrandedPush(); return }
         if (props.blocked) { set.status('Finish editing before opening the sync link.'); return }
         const plain = await decrypt(key, row)
         if (!alive(g)) return
@@ -307,13 +310,13 @@ function createSync(set: Setters, initialPlan: PlanState) {
         try {
           yes = window.confirm('Open this private sync link? Anyone with the link can read and edit your future changes, so open only trusted links. Replace any local plan on this device with the cloud plan?')
         } catch { yes = false }
-        if (!yes || !alive(g)) { if (alive(g)) { incoming = null; set.status('Sync link not opened. Current plan unchanged.') } return }
+        if (!yes || !alive(g)) { if (alive(g)) { incoming = null; set.status('Sync link not opened. Current plan unchanged.'); resumeStrandedPush() } return }
         if (applyLocal(nextPlan, meta, { secret, revision: row.revision, pending: false }, g)) {
           incoming = null
           set.secret(secret)
           set.status('Sync link connected. Cloud plan loaded.')
-        } else if (alive(g)) { incomingRetry = false }
-      } catch { if (alive(g)) { incoming = null; set.status('That sync link could not be verified or decrypted. Nothing was changed.') } }
+        } else if (alive(g)) { incomingRetry = false; resumeStrandedPush() }
+      } catch { if (alive(g)) { incoming = null; set.status('That sync link could not be verified or decrypted. Nothing was changed.'); resumeStrandedPush() } }
     })
   }
 
@@ -369,13 +372,14 @@ function createSync(set: Setters, initialPlan: PlanState) {
     if (!hash) return
     const params = new URLSearchParams(hash.slice(1))
     if (!params.has('sync') && !hash.startsWith('#sync')) return
-    try { window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search) } catch { return }
-    halt(); incoming = null
     const secret = /^#sync=([^&]+)$/.exec(hash)?.[1]
-    if (!secret || params.getAll('sync').length !== 1 || !validSecret(secret)) { set.status('That sync link is malformed or mixes parameters. Nothing was changed.'); return }
+    const valid = Boolean(secret) && params.getAll('sync').length === 1 && validSecret(secret!)
+    try { window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search) } catch { return }
+    if (!valid) { set.status('That sync link is malformed or mixes parameters. Nothing was changed.'); return }
     if (!cryptoOk) { set.status('Encrypted sync is unavailable here (Web Crypto missing), so this sync link was not opened.'); return }
+    halt(); incoming = null
     if (paused) return // corrupt storage still scrubs, never links
-    incoming = secret; incomingRetry = true
+    incoming = secret!; incomingRetry = true
     set.status('Checking sync link...')
     tick()
   }
@@ -456,7 +460,7 @@ function createSync(set: Setters, initialPlan: PlanState) {
     enable() {
       if (!started || paused || !cryptoOk || meta || !serverOn || !props.ready) return
       if (props.blocked) { set.status('Resolve the saving warning or finish editing before turning on sync.'); return }
-      halt(); showConflict(null); deleted = false
+      halt(); incoming = null; incomingRetry = true; showConflict(null); deleted = false
       run('task', async (g, signal) => {
         const secret = newSecret()
         if (!validSecret(secret) || !alive(g)) { set.status('Could not create a sync key.'); return }
@@ -488,6 +492,7 @@ function createSync(set: Setters, initialPlan: PlanState) {
     rotate() {
       const m = meta
       if (!started || paused || !m || !serverOn || !props.ready || deleted || conflictRev !== null || active !== null) return
+      incoming = null; incomingRetry = true
       run('task', async (g, signal) => {
         if (props.blocked || !alive(g, m.secret)) { set.status('Finish editing before rotating the sync link.'); return }
         const before = await pullRow(m.secret, signal)

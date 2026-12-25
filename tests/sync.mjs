@@ -435,6 +435,54 @@ try{
   await pageY.unroute('**/api/sync/push'); await focus(pageY)
   await expect(pageY.getByText('Synced.',{exact:true})).toBeVisible(); await expect(pageY.getByRole('alert',{name:'Sync conflict'})).toHaveCount(0)
   await expect.poll(async()=>JSON.parse(await syncStore(pageY)).revision).toBe(committedRow.revision); expect(mock.rows.get(id)).toEqual(committedRow)
+  // Equal-revision confirmation records the cloud baseline so an exact undo stays local.
+  const pageZ=await openAt(linkNew,'Z'); await expect(pageZ.getByText('Your university plan',{exact:true})).toBeVisible(); await expect.poll(()=>syncStore(pageZ)).toContain(secretNew)
+  await pageZ.reload(); await expect(pageZ.getByText('Up to date.')).toBeVisible()
+  const baselineZ=await plan(pageZ), revZ=await rev(), undoEdit=QUOTA_CLOUD+' [undo edit]'
+  await edit(pageZ,undoEdit); await pageZ.getByRole('button',{name:/Undo: Edited personal notes/}).click()
+  await expect.poll(()=>plan(pageZ)).toBe(baselineZ)
+  const pullsZ=mock.requests.filter(request=>request.label==='Z'&&request.endpoint==='pull').length
+  await focus(pageZ); await expect.poll(()=>mock.requests.filter(request=>request.label==='Z'&&request.endpoint==='pull').length).toBeGreaterThan(pullsZ)
+  expect(mock.requests.filter(request=>request.label==='Z'&&request.endpoint==='push')).toHaveLength(0); expect(await rev()).toBe(revZ)
+  await expect(pageZ.getByText(/malformed or mixes parameters|Encrypted sync is unavailable/i)).toHaveCount(0)
+  // Creating a new link supersedes a retained incoming link waiting for focus retry.
+  const contextN=await browser.newContext({viewport:{width:1280,height:900},timezoneId:'Asia/Singapore',reducedMotion:'reduce'})
+  let pullHitsN=0, dialogsN=0
+  await contextN.route('**/api/sync/*',route=>new URL(route.request().url()).pathname.endsWith('/pull')&&++pullHitsN===1
+    ? route.fulfill({status:503,contentType:'application/json',body:'{"error":"unavailable"}'}) : mock.handle(route,'N'))
+  const pageN=await contextN.newPage(); pageN.setDefaultTimeout(8000); await pageN.clock.setFixedTime(NOW); pageN.on('pageerror',error=>errors.push(error.message))
+  pageN.on('dialog',dialog=>{ dialogsN++; void dialog.accept() })
+  await pageN.goto(BASE+'/plan'); await pageN.locator('#qualification').waitFor(); await button(pageN,'Continue').click(); await button(pageN,'See my plan').click()
+  await expect(pageN.getByText('Your university plan',{exact:true})).toBeVisible()
+  await pageN.goto('about:blank'); await pageN.goto(linkNew); await expect(pageN.getByText('Could not reach sync right now. Try again shortly.')).toBeVisible()
+  expect(dialogsN).toBe(0); expect(await syncStore(pageN)).toBeNull()
+  const mainId=id, mainRowN={...mock.rows.get(mainId)}, oldIds=new Set(mock.rows.keys())
+  await share(pageN); await button(pageN,'Sync across devices').click(); await expect(pageN.getByText('Synced.',{exact:true})).toBeVisible()
+  await expect.poll(()=>mock.rows.size).toBe(2)
+  const newIdN=[...mock.rows.keys()].find(key=>!oldIds.has(key)), newSecretN=JSON.parse(await syncStore(pageN)).secret
+  const newLinkN=BASE+'/plan#sync='+newSecretN; sensitive.push(newSecretN,newLinkN); assert.ok(newIdN); assert.notEqual(newSecretN,secretNew)
+  expect(mock.rows.get(newIdN)?.revision).toBe(1); expect(dialogsN).toBe(0)
+  await focus(pageN); await expect.poll(()=>mock.requests.some(request=>request.label==='N'&&request.endpoint==='pull'&&request.body?.sync_id===newIdN)).toBe(true)
+  expect(mock.requests.filter(request=>request.label==='N'&&request.endpoint==='pull'&&request.body?.sync_id===mainId)).toHaveLength(0)
+  expect(dialogsN).toBe(0); expect(mock.rows.get(mainId)).toEqual(mainRowN); expect(await syncStore(pageN)).toContain(newSecretN)
+  await contextN.unroute('**/api/sync/*')
+  // Malformed links and declined openings preserve a pending edit and let it upload.
+  const contextL=await browser.newContext({viewport:{width:1280,height:900},timezoneId:'Asia/Singapore',reducedMotion:'reduce'})
+  await contextL.route('**/api/sync/*',route=>mock.handle(route,'L'))
+  const pageL=await contextL.newPage(); pageL.setDefaultTimeout(8000); await pageL.clock.setFixedTime(NOW); pageL.on('pageerror',error=>errors.push(error.message))
+  let declineL=false, dialogsL=0; pageL.on('dialog',dialog=>{ dialogsL++; if(declineL) void dialog.dismiss(); else void dialog.accept() })
+  await pageL.goto(linkNew); await expect(pageL.getByText('Your university plan',{exact:true})).toBeVisible(); await expect.poll(()=>syncStore(pageL)).toContain(secretNew)
+  const malformedEdit=QUOTA_CLOUD+' [malformed pending]'; let revL=await rev(), pushesL=mock.requests.filter(request=>request.endpoint==='push').length
+  await edit(pageL,malformedEdit); await pageL.evaluate(()=>{location.hash='#sync=!!'})
+  await expect(pageL.getByText('That sync link is malformed or mixes parameters. Nothing was changed.')).toBeVisible()
+  await expect.poll(()=>pageL.evaluate(()=>location.hash)).toBe('')
+  await expect.poll(()=>mock.requests.filter(request=>request.endpoint==='push').length).toBeGreaterThan(pushesL)
+  await expect.poll(()=>mock.rows.get(id).revision).toBeGreaterThan(revL)
+  const declineEdit=QUOTA_CLOUD+' [decline pending]'; revL=await rev(); pushesL=mock.requests.filter(request=>request.endpoint==='push').length
+  await edit(pageL,declineEdit); declineL=true; await pageL.evaluate(hash=>{location.hash=hash},new URL(newLinkN).hash)
+  await expect.poll(()=>dialogsL).toBe(2); await expect.poll(()=>mock.requests.filter(request=>request.endpoint==='push').length).toBeGreaterThan(pushesL)
+  await expect.poll(()=>mock.rows.get(id).revision).toBeGreaterThan(revL); await expect.poll(()=>pageL.evaluate(()=>location.hash)).toBe('')
+  expect(await syncStore(pageL)).toContain(secretNew); expect(await syncStore(pageL)).not.toContain(newSecretN)
   // Recovery Keep local establishes the pushed plan as baseline so the next edit uploads.
   const pageR=await openAt(linkNew,'R'); await expect(pageR.getByText('Your university plan',{exact:true})).toBeVisible(); await expect.poll(()=>syncStore(pageR)).toContain(secretNew)
   const metaR=JSON.parse(await syncStore(pageR))
@@ -463,7 +511,7 @@ try{
     expect(Number.isInteger(push.body.expected_revision)&&push.body.ciphertext.length>0&&push.body.iv.length>0).toBe(true)
   }
   expect(new Set(pushes.map(push=>push.body.iv)).size).toBe(pushes.length)
-  const privateValues=[secretA,secretNew,linkA,linkNew,INITIAL,A_EDIT,B_EDIT,OFFLINE,CLOUD,A_LOAD,A_KEEP,B_STALE,AFTER_UNLINK,STALE_TAB,QUOTA_CLOUD,INCOMING_PREV,'2027-06-15',editedNote,yEdit]
+  const privateValues=[secretA,secretNew,linkA,linkNew,INITIAL,A_EDIT,B_EDIT,OFFLINE,CLOUD,A_LOAD,A_KEEP,B_STALE,AFTER_UNLINK,STALE_TAB,QUOTA_CLOUD,INCOMING_PREV,'2027-06-15',editedNote,yEdit,undoEdit,malformedEdit,declineEdit]
   for(const request of mock.requests) for(const value of [...sensitive,...privateValues]) expect(request.url+'\n'+request.raw).not.toContain(value)
   assert.deepEqual(errors,[])
 }finally{
