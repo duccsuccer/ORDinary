@@ -275,7 +275,8 @@ function createSync(set: Setters, initialPlan: PlanState) {
     const unblocked = wasBlocked && !props.blocked
     wasBlocked = props.blocked
     if (incoming) {
-      if (statusDone && !serverOn) { incoming = null; set.status('Sync is not enabled on this server.'); return }
+      if (statusDone && !statusFailed && !serverOn) { incoming = null; set.status('Sync is not enabled on this server.'); return }
+      if (statusFailed) { set.status('Could not check sync availability. Will retry on focus or when online.'); return }
       if (serverOn && !props.blocked) {
         if (meta?.secret === incoming) { incoming = null; initialFor = null } // Same link: run normal pull/push below.
         else { if (startIncoming()) incoming = null; return }
@@ -338,6 +339,9 @@ function createSync(set: Setters, initialPlan: PlanState) {
   function onStorage(e: StorageEvent) {
     if (!started || (e.key !== KEY && e.key !== null)) return
     if (e.storageArea && e.storageArea !== window.localStorage) return
+    const stored = readStored()
+    // Same-secret writes are routine; saveMeta's on-disk CAS plus the Workspace "another tab changed the plan" autosave guard reconcile divergent tabs at the next real sync step, so ignore without adopting pending/revision.
+    if (!stored.bad && stored.meta && meta?.secret === stored.meta.secret) return
     pauseSync('Sync settings changed or were cleared in another tab. Reload this page before syncing again.')
     applyMeta(null) // Clear only this tab's view; leave shared storage untouched.
   }

@@ -273,6 +273,33 @@ try{
   await expect.poll(()=>plan(pageJ)).toContain(QUOTA_CLOUD); await button(pageJ,'Progress').click(); await expect(note(pageJ)).toHaveValue(QUOTA_CLOUD)
   const metaAfter=JSON.parse(await syncStore(pageJ)); expect(metaAfter.pending).toBe(false); expect(metaAfter.revision).toBe(metaJ.revision)
   expect(mock.rows.get(id)).toEqual(rowBeforeRecovery); expect(mock.requests.filter(request=>request.endpoint==='push').length).toBe(pushesBeforeRecovery)
+  // Routine same-secret sync writes in another tab must not pause or clear this linked tab.
+  const contextK=await browser.newContext({viewport:{width:1280,height:900},timezoneId:'Asia/Singapore',reducedMotion:'reduce'})
+  await contextK.route('**/api/sync/*',route=>mock.handle(route,'K'))
+  const pageK1=await contextK.newPage(); pageK1.setDefaultTimeout(8000); await pageK1.clock.setFixedTime(NOW); pageK1.on('pageerror',error=>errors.push(error.message)); pageK1.on('dialog',dialog=>void dialog.accept())
+  await pageK1.goto(linkNew); await expect(pageK1.getByText('Your university plan',{exact:true})).toBeVisible(); await expect.poll(()=>syncStore(pageK1)).toContain(secretNew)
+  const pageK2=await contextK.newPage(); pageK2.setDefaultTimeout(8000); await pageK2.clock.setFixedTime(NOW); pageK2.on('pageerror',error=>errors.push(error.message))
+  await pageK2.goto(BASE+'/plan'); await expect(pageK2.getByText('Your university plan',{exact:true})).toBeVisible(); await share(pageK2)
+  await expect(pageK2.getByText(/Up to date|Updated from the cloud plan/i)).toBeVisible()
+  await expect(button(pageK2,'Rotate sync link')).toBeVisible(); await expect(button(pageK2,'Unlink this device')).toBeVisible()
+  await pageK2.evaluate(()=>{ window.__syncStorageSeen=0; window.addEventListener('storage',event=>{ if(event.key==='ordinary.sync.v1') window.__syncStorageSeen++ }) })
+  const tabRev=JSON.parse(await syncStore(pageK2)).revision
+  await edit(pageK1,QUOTA_CLOUD+' tabs'); await focus(pageK1); await expect.poll(()=>mock.rows.get(id).revision).toBeGreaterThan(tabRev)
+  await expect.poll(()=>pageK2.evaluate(()=>window.__syncStorageSeen)).toBeGreaterThan(0)
+  await expect(button(pageK2,'Unlink this device')).toBeVisible(); await expect(button(pageK2,'Rotate sync link')).toBeVisible()
+  await expect(pageK2.getByText(/cleared in another tab/i)).toHaveCount(0); expect(await syncStore(pageK2)).toContain(secretNew)
+  // A transient status failure keeps an incoming link pending until focus retries availability.
+  const contextS=await browser.newContext({viewport:{width:1280,height:900},timezoneId:'Asia/Singapore',reducedMotion:'reduce'})
+  let statusHits=0
+  await contextS.route('**/api/sync/*',route=>new URL(route.request().url()).pathname.endsWith('/status')&&++statusHits===1
+    ? route.fulfill({status:503,contentType:'application/json',body:'{"error":"unavailable"}'}) : mock.handle(route,'S'))
+  const pageS=await contextS.newPage(); pageS.setDefaultTimeout(8000); await pageS.clock.setFixedTime(NOW); pageS.on('pageerror',error=>errors.push(error.message)); pageS.on('dialog',dialog=>void dialog.accept())
+  await pageS.goto(linkNew); await expect.poll(()=>pageS.evaluate(()=>location.hash)).toBe(''); await expect.poll(()=>statusHits).toBeGreaterThan(0)
+  await expect(pageS.getByText(/Could not check sync availability/)).toBeVisible(); expect(statusHits).toBe(1); await expect(pageS.getByText('Sync is not enabled on this server.')).toHaveCount(0)
+  await focus(pageS); await expect.poll(()=>mock.requests.some(request=>request.label==='S'&&request.endpoint==='pull')).toBe(true)
+  await expect.poll(()=>plan(pageS)).toContain(QUOTA_CLOUD); await expect.poll(()=>syncStore(pageS)).toContain(secretNew)
+  await expect(pageS.getByText('Your university plan',{exact:true})).toBeVisible(); await share(pageS)
+  await expect(button(pageS,'Rotate sync link')).toBeVisible(); await expect(button(pageS,'Unlink this device')).toBeVisible()
   // Request privacy and encryption metadata.
   const pushes=mock.requests.filter(request=>request.endpoint==='push')
   for(const push of pushes){
