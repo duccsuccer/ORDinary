@@ -483,6 +483,55 @@ try{
   await expect.poll(()=>dialogsL).toBe(2); await expect.poll(()=>mock.requests.filter(request=>request.endpoint==='push').length).toBeGreaterThan(pushesL)
   await expect.poll(()=>mock.rows.get(id).revision).toBeGreaterThan(revL); await expect.poll(()=>pageL.evaluate(()=>location.hash)).toBe('')
   expect(await syncStore(pageL)).toContain(secretNew); expect(await syncStore(pageL)).not.toContain(newSecretN)
+  // A refused rotation preserves the retained incoming link for retry.
+  const contextP=await browser.newContext({viewport:{width:1280,height:900},timezoneId:'Asia/Singapore',reducedMotion:'reduce'})
+  await contextP.route('**/api/sync/*',route=>mock.handle(route,'P'))
+  const pageP=await contextP.newPage(); pageP.setDefaultTimeout(8000); await pageP.clock.setFixedTime(NOW); pageP.on('pageerror',error=>errors.push(error.message))
+  let dialogsP=0; pageP.on('dialog',dialog=>{ dialogsP++; void dialog.accept() })
+  await pageP.goto(linkNew); await expect(pageP.getByText('Your university plan',{exact:true})).toBeVisible(); await expect.poll(()=>syncStore(pageP)).toContain(secretNew)
+  let pull503P=0
+  const pullRouteP=async route=>{
+    const body=route.request().postDataJSON()
+    if(body.sync_id===newIdN&&pull503P===0){ pull503P++; await route.fulfill({status:503,contentType:'application/json',body:'{"error":"unavailable"}'}) }
+    else await mock.handle(route,'P')
+  }
+  await pageP.route('**/api/sync/pull',pullRouteP)
+  await pageP.evaluate(hash=>{location.hash=hash},new URL(newLinkN).hash); await expect(pageP.getByText('Could not reach sync right now. Try again shortly.')).toBeVisible()
+  expect(pull503P).toBe(1); expect(dialogsP).toBe(1); expect(await syncStore(pageP)).toContain(secretNew)
+  await failWrites(pageP,'ordinary.plan.v1'); await button(pageP,'Progress').click(); await expect(note(pageP)).toBeVisible(); await note(pageP).fill(QUOTA_CLOUD+' [blocked rotate]')
+  await expect(pageP.getByText(/Local saving failed/)).toBeVisible(); await share(pageP); await button(pageP,'Rotate sync link').click()
+  await expect(pageP.getByText('Finish editing before rotating the sync link.')).toBeVisible(); expect(await syncStore(pageP)).toContain(secretNew)
+  const dialogsRefused=dialogsP
+  await pageP.evaluate(()=>{ delete localStorage.setItem }); await button(pageP,'Progress').click(); await expect(note(pageP)).toBeVisible(); await note(pageP).fill(QUOTA_CLOUD+' [unblocked rotate]')
+  await expect.poll(()=>plan(pageP)).toContain(QUOTA_CLOUD+' [unblocked rotate]'); await expect(pageP.getByText(/Local saving failed/)).toHaveCount(0)
+  await focus(pageP); await expect.poll(()=>dialogsP).toBeGreaterThan(dialogsRefused); await expect.poll(()=>syncStore(pageP)).toContain(newSecretN)
+  expect(mock.requests.some(request=>request.label==='P'&&request.endpoint==='pull'&&request.body?.sync_id===newIdN)).toBe(true)
+  await pageP.unroute('**/api/sync/pull'); await contextP.unroute('**/api/sync/*')
+  // A successful rotation supersedes the retained incoming link.
+  const contextF=await browser.newContext({viewport:{width:1280,height:900},timezoneId:'Asia/Singapore',reducedMotion:'reduce'})
+  await contextF.route('**/api/sync/*',route=>mock.handle(route,'F'))
+  const pageF=await contextF.newPage(); pageF.setDefaultTimeout(8000); await pageF.clock.setFixedTime(NOW); pageF.on('pageerror',error=>errors.push(error.message))
+  let dialogsF=0; pageF.on('dialog',dialog=>{ dialogsF++; void dialog.accept() })
+  await pageF.goto(linkNew); await expect(pageF.getByText('Your university plan',{exact:true})).toBeVisible(); await expect.poll(()=>syncStore(pageF)).toContain(secretNew)
+  let pull503F=0
+  const pullRouteF=async route=>{
+    const body=route.request().postDataJSON()
+    if(body.sync_id===newIdN&&pull503F===0){ pull503F++; await route.fulfill({status:503,contentType:'application/json',body:'{"error":"unavailable"}'}) }
+    else await mock.handle(route,'F')
+  }
+  await pageF.route('**/api/sync/pull',pullRouteF)
+  await pageF.evaluate(hash=>{location.hash=hash},new URL(newLinkN).hash); await expect(pageF.getByText('Could not reach sync right now. Try again shortly.')).toBeVisible()
+  const fOldId=id, fOldSecret=secretNew, fRows=new Set(mock.rows.keys()); expect(dialogsF).toBe(1)
+  await share(pageF); await button(pageF,'Rotate sync link').click()
+  await expect.poll(()=>mock.rows.has(fOldId)).toBe(false); await expect.poll(()=>mock.rows.size).toBe(fRows.size)
+  const newIdF=[...mock.rows.keys()].find(key=>!fRows.has(key)); assert.ok(newIdF); await expect.poll(async()=>JSON.parse(await syncStore(pageF)).secret).not.toBe(fOldSecret)
+  id=newIdF; const fMeta=JSON.parse(await syncStore(pageF)); secretNew=fMeta.secret; linkNew=BASE+'/plan#sync='+secretNew; sensitive.push(secretNew,linkNew); assert.notEqual(secretNew,fOldSecret)
+  const dialogsFBefore=dialogsF, fPulls=mock.requests.filter(request=>request.label==='F'&&request.endpoint==='pull').length
+  await focus(pageF); await expect.poll(()=>mock.requests.filter(request=>request.label==='F'&&request.endpoint==='pull').length).toBeGreaterThan(fPulls)
+  expect(dialogsF).toBe(dialogsFBefore); expect(mock.requests.filter(request=>request.label==='F'&&request.endpoint==='pull'&&request.body?.sync_id===newIdN)).toHaveLength(0)
+  expect(mock.requests.some(request=>request.label==='F'&&request.endpoint==='pull'&&request.body?.sync_id===newIdF)).toBe(true)
+  expect(await syncStore(pageF)).toContain(secretNew); expect(mock.rows.get(id)?.revision).toBe(1)
+  await pageF.unroute('**/api/sync/pull'); await contextF.unroute('**/api/sync/*')
   // Recovery Keep local establishes the pushed plan as baseline so the next edit uploads.
   const pageR=await openAt(linkNew,'R'); await expect(pageR.getByText('Your university plan',{exact:true})).toBeVisible(); await expect.poll(()=>syncStore(pageR)).toContain(secretNew)
   const metaR=JSON.parse(await syncStore(pageR))

@@ -460,12 +460,13 @@ function createSync(set: Setters, initialPlan: PlanState) {
     enable() {
       if (!started || paused || !cryptoOk || meta || !serverOn || !props.ready) return
       if (props.blocked) { set.status('Resolve the saving warning or finish editing before turning on sync.'); return }
-      halt(); incoming = null; incomingRetry = true; showConflict(null); deleted = false
+      halt(); showConflict(null); deleted = false
       run('task', async (g, signal) => {
         const secret = newSecret()
         if (!validSecret(secret) || !alive(g)) { set.status('Could not create a sync key.'); return }
         const initial: Meta = { secret, revision: 0, pending: true }
         if (!saveMeta(null, initial, g)) { if (!paused) set.status('Local storage could not save the sync key. Sync was not enabled.'); return }
+        incoming = null; incomingRetry = true
         initialFor = secret; cloudJson = null; seenJson = JSON.stringify(props.plan)
         set.status('Saving first sync copy...')
         await pushOnce(g, signal)
@@ -492,7 +493,6 @@ function createSync(set: Setters, initialPlan: PlanState) {
     rotate() {
       const m = meta
       if (!started || paused || !m || !serverOn || !props.ready || deleted || conflictRev !== null || active !== null) return
-      incoming = null; incomingRetry = true
       run('task', async (g, signal) => {
         if (props.blocked || !alive(g, m.secret)) { set.status('Finish editing before rotating the sync link.'); return }
         const before = await pullRow(m.secret, signal)
@@ -519,6 +519,7 @@ function createSync(set: Setters, initialPlan: PlanState) {
         if (!cur || !alive(g, m.secret)) return
         const nextMeta: Meta = { secret: nextSecret, revision: rev, pending: JSON.stringify(props.plan) !== json }
         if (!saveMeta(cur, nextMeta, g)) return
+        incoming = null; incomingRetry = true
         cloudJson = json; seenJson = JSON.stringify(props.plan); initialFor = nextSecret; deleted = false
         showConflict(null)
         const del = await call('/api/sync/delete', { sync_id: oldId }, signal, undefined, { 'If-Match': `"${m.revision}"` })
