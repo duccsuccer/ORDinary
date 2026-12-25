@@ -6,35 +6,37 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
 import { AlertTriangle, ArrowLeft, ArrowRight, CalendarDays, Check, CheckCircle2, ClipboardCheck, Copy, Download, ExternalLink, LayoutDashboard,
   Pencil, RotateCcw, Share2, ShieldCheck, Upload, X } from 'lucide-react'
-import { z } from 'zod'
 import { download } from '../download'
 import Returning from '../returning/Returning'
 import { diffDays, formatDisplayDate as displayDate, isValidIsoDate as isIsoDate, singaporeToday } from '../../lib/dates'
-import { qualifications, schoolsFor } from '../../lib/qualifications'
+import { schoolsFor } from '../../lib/qualifications'
 import { universities } from '../../lib/data'
 import { readShare, share } from '../../lib/export'
+import {
+  ALL_SCHOOL_IDS,
+  createDefaultPlan,
+  datesInRange,
+  isPlanDate,
+  parsePlan,
+  planEnvelopeSchema,
+  qualificationSchema,
+  sanitizeAnswers,
+  type Answers,
+  type GpaBand,
+  type NsStatus,
+  type PlanState,
+  type Qualification,
+} from '../../lib/plan'
+import { useSync } from '../../lib/sync/client'
 import type { Uni } from '../../lib/types'
 import Overview from '../overview/Overview'
 import Progress, { progressSchema } from '../progress/Progress'
+import SyncPanel from './SyncPanel'
 import styles from './Workspace.module.css'
 
 const STORAGE_KEY = 'ordinary.plan.v1'
 
-z.config({ jitless: true })
-
 const BACKUP_MAX_BYTES = 1_000_000
-const ALL_SCHOOL_IDS = universities.map((uni) => uni.id)
-
-type ProgressData = z.infer<typeof progressSchema>
-
-const nsStatusSchema = z.enum(['Serving', 'Awaiting', 'Completed'])
-type NsStatus = z.infer<typeof nsStatusSchema>
-
-const qualificationSchema = z.enum([...qualifications, 'Other qualification'])
-type Qualification = z.infer<typeof qualificationSchema>
-
-const gpaBandSchema = z.enum(['not_provided', '4.0+', '3.5-3.99', '3.0-3.49', 'below-3.0'])
-type GpaBand = z.infer<typeof gpaBandSchema>
 
 const STATUS_OPTIONS: { value: NsStatus; label: string }[] = [
   { value: 'Serving', label: 'Serving now' },
@@ -51,49 +53,6 @@ const GPA_OPTIONS: { value: GpaBand; label: string }[] = [
   { value: '3.0-3.49', label: '3.0 – 3.49' },
   { value: 'below-3.0', label: 'Below 3.0' },
 ]
-
-function isPlanDate(value: string) {
-  return isIsoDate(value) && value >= '2000-01-01' && value <= '2100-12-31'
-}
-
-const isoDateString = z.string().refine((value) => value === '' || isIsoDate(value), 'Enter a valid date.')
-
-const answersSchema = z.object({
-  qualification: qualificationSchema,
-  gradYear: z.number().int().min(2000).max(2100),
-  nsStatus: nsStatusSchema,
-  enlistment: isoDateString,
-  ord: isoDateString,
-  ordUnknown: z.boolean(),
-  schools: z.array(z.string().min(1).max(40)).max(64),
-  fields: z.string().max(160),
-  intakeYear: z.number().int().min(2000).max(2100),
-  early: z.boolean(),
-  aptitude: z.boolean(),
-  scholarship: z.boolean(),
-  gpaBand: gpaBandSchema,
-})
-
-type Answers = z.infer<typeof answersSchema>
-
-const planEnvelopeSchema = z.object({
-  version: z.literal(1),
-  onboarded: z.boolean(),
-  step: z.number().int().min(0).max(1),
-  answers: answersSchema,
-  progress: z.unknown(),
-})
-
-function datesInRange({ ord, enlistment }: Answers) {
-  return (!ord || isPlanDate(ord)) && (!enlistment || isPlanDate(enlistment))
-}
-
-const backupFileSchema = planEnvelopeSchema.extend({
-  app: z.literal('ordinary').optional(), exportedAt: z.string().optional(),
-  answers: answersSchema.refine(datesInRange),
-})
-
-type PlanState = z.infer<typeof planEnvelopeSchema> & { progress: ProgressData }
 
 const tabs = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
@@ -121,31 +80,6 @@ function yearOptions(start: number, end: number, include: number): number[] {
   for (let year = start; year <= end; year += 1) values.add(year)
   values.add(include)
   return Array.from(values).sort((a, b) => a - b)
-}
-
-function sanitizeAnswers(input: Answers, onboarded: boolean): Answers {
-  const schools = ALL_SCHOOL_IDS.filter(id => input.schools.includes(id))
-  const ordUnknown = input.ordUnknown || (input.ord === '' && onboarded)
-  return {
-    ...input,
-    schools,
-    ordUnknown,
-    ord: ordUnknown ? '' : input.ord,
-    fields: input.fields.slice(0, 160),
-  }
-}
-
-function createDefaultPlan(today: string): PlanState {
-  const year = Number(today.slice(0, 4))
-  return {
-    version: 1, onboarded: false, step: 0,
-    answers: {
-      qualification: 'Polytechnic Diploma', gradYear: year, intakeYear: 2027, gpaBand: 'not_provided',
-      nsStatus: 'Serving', enlistment: '', ord: '', ordUnknown: true, schools: [...ALL_SCHOOL_IDS],
-      fields: '', early: false, aptitude: false, scholarship: false,
-    },
-    progress: progressSchema.parse({}),
-  }
 }
 
 function clearHash(): void {
@@ -203,10 +137,40 @@ export default function Workspace() {
   const [restoreError, setRestoreError] = useState('')
   const [restoreMessage, setRestoreMessage] = useState('')
   const [confirmReset, setConfirmReset] = useState(false)
+  const [resetError, setResetError] = useState('')
+  const [syncGeneration, setSyncGeneration] = useState(0)
   const initializedRef = useRef(false)
   const skipNextSaveRef = useRef(false)
   // Undefined means the previous plan could not be read or safely quarantined.
   const lastSaved = useRef<string | null | undefined>(undefined)
+
+  const sync = useSync({
+    ready: hydrated,
+    blocked: editing || !!storageError,
+    plan,
+    apply: (next: PlanState) => {
+      if (editing || storageError || lastSaved.current === undefined) return false
+      try {
+        if (window.localStorage.getItem(STORAGE_KEY) !== lastSaved.current) {
+          lastSaved.current = undefined
+          setStorageError('Another tab changed the plan. Saving paused. Back up this tab and reload.')
+          return false
+        }
+      } catch {
+        setStorageError('Local saving failed. Download a backup before leaving this page.')
+        return false
+      }
+      replacePlan(next, true)
+      setSyncGeneration((generation) => generation + 1)
+      return true
+    },
+  })
+  const saved = sync.saved
+  const savedRef = useRef(saved)
+  const syncConfigured = sync.enabled || sync.linked
+  useEffect(() => {
+    savedRef.current = saved
+  }, [saved])
 
   useEffect(() => {
     const refresh = () => setToday(singaporeToday())
@@ -222,8 +186,11 @@ export default function Workspace() {
 
   useEffect(()=>{
     function previewShare(){
-      if (!window.location.hash.startsWith('#share=')) return setIncomingShare(null)
-      const ids=readShare(window.location.hash,ALL_SCHOOL_IDS)
+      const hash = window.location.hash
+      if (!hash.startsWith('#share=')) return setIncomingShare(null)
+      const params = new URLSearchParams(hash.replace(/^#/, ''))
+      if (params.has('sync') || hash.startsWith('#sync')) return setIncomingShare(null)
+      const ids=readShare(hash,ALL_SCHOOL_IDS)
       setIncomingShare({ids:ids??[],invalid:!ids?.length})
     }
     window.addEventListener('hashchange',previewShare)
@@ -294,8 +261,10 @@ export default function Workspace() {
         const params = new URLSearchParams(hash.replace(/^#/, ''))
         const ordParam = params.get('ord')
         const shareParam = params.get('share')
+        // The sync hook owns #sync links, including any mixed with ord/share.
+        const hasSyncParam = params.has('sync') || hash.startsWith('#sync')
 
-        if (ordParam !== null && shareParam === null) {
+        if (!hasSyncParam && ordParam !== null && shareParam === null) {
           if (isPlanDate(ordParam)) {
             if(nextPlan.onboarded && nextPlan.answers.ord!==ordParam){
               previousPlan.current=nextPlan
@@ -320,7 +289,7 @@ export default function Workspace() {
           clearHash()
         }
 
-        if (shareParam !== null) {
+        if (!hasSyncParam && shareParam !== null) {
           const shared = readShare(hash, ALL_SCHOOL_IDS)
           if (shared && shared.length > 0) {
             setIncomingShare({ ids: shared, invalid: false })
@@ -352,6 +321,7 @@ export default function Workspace() {
       skipNextSaveRef.current = false
       return
     }
+    let stored = false
     try {
       if (window.localStorage.getItem(STORAGE_KEY) !== lastSaved.current) {
         lastSaved.current = undefined
@@ -361,10 +331,12 @@ export default function Workspace() {
       const raw = JSON.stringify(plan)
       window.localStorage.setItem(STORAGE_KEY, raw)
       lastSaved.current = raw
+      stored = true
       queueMicrotask(()=>setStorageError(''))
     } catch {
       queueMicrotask(()=>setStorageError('Local saving failed. Download a backup before leaving this page.'))
     }
+    if (stored) savedRef.current(plan)
   }, [hydrated, plan, editing])
 
   const answers = plan.answers
@@ -558,40 +530,43 @@ export default function Workspace() {
     } catch {
       return setRestoreError('That file is not valid JSON, so nothing changed.')
     }
-    const parsed = backupFileSchema.safeParse(raw)
-    if (!parsed.success) return setRestoreError('That file is not a valid ORDinary backup or uses an unsupported version.')
-    const restoredProgress = progressSchema.safeParse(parsed.data.progress)
-    if (!restoredProgress.success) return setRestoreError('That backup has invalid progress data, so nothing changed.')
-    if (!parsed.data.answers.schools.some(id => ALL_SCHOOL_IDS.includes(id))) {
-      return setRestoreError('That backup has no available universities, so nothing changed.')
+    let restored: PlanState
+    try {
+      restored = parsePlan(raw)
+    } catch (error) {
+      return setRestoreError(error instanceof Error ? error.message : 'That file is not a valid ORDinary backup or uses an unsupported version.')
     }
-    const restored: PlanState = {
-      version: 1,
-      onboarded: parsed.data.onboarded,
-      step: parsed.data.step,
-      answers: sanitizeAnswers(parsed.data.answers, parsed.data.onboarded),
-      progress: restoredProgress.data,
-    }
-    if(!window.confirm('Replace this device’s current plan and progress with the backup?'))return
+    const confirmMessage = sync.linked
+      ? 'Replace this device’s current plan and progress with the backup? This device is synced, so the restored plan will also replace your Private Sync Link copy.'
+      : 'Replace this device’s current plan and progress with the backup?'
+    if(!window.confirm(confirmMessage))return
     replacePlan(restored)
     setNotice('Backup loaded. Check any storage warning before leaving this page.')
   }
 
-  function replacePlan(next: PlanState) {
+  function replacePlan(next: PlanState, background = false) {
     previousPlan.current = null
     setPlan(next)
     setEditing(false)
-    setTab('overview')
-    setIncomingShare(null)
-    setShareLink(null)
-    setShareMessage('')
+    if (!background) {
+      setTab('overview')
+      setIncomingShare(null)
+      setShareLink(null)
+      setShareMessage('')
+      clearHash()
+    }
     setRestoreError('')
     setRestoreMessage('')
     setConfirmReset(false)
-    clearHash()
+    setResetError('')
   }
 
   function handleReset(): void {
+    setResetError('')
+    if (!sync.unlink()) {
+      setResetError('Could not unlink this device, so nothing was deleted. Try again.')
+      return
+    }
     try {
       window.localStorage.removeItem(STORAGE_KEY+'.recovery')
       window.localStorage.removeItem(STORAGE_KEY)
@@ -693,6 +668,29 @@ export default function Workspace() {
           <div className={`${styles.notice} ${styles.noticeWarn}`} role="alert">
             <span className={styles.noticeCopy}><AlertTriangle size={16} aria-hidden="true" /><span>{storageError}</span></span>
           </div>
+        )}
+
+        {sync.status && (
+          <div className={`${styles.notice} ${styles.noticeInfo}`} role="status">
+            <span className={styles.noticeCopy}><ShieldCheck size={16} aria-hidden="true" /><span>{sync.status}</span></span>
+          </div>
+        )}
+
+        {sync.conflict && (
+          <section className={`${styles.notice} ${styles.noticeWarn} ${styles.syncConflict}`} role="alert" aria-label="Sync conflict">
+            <span className={styles.noticeCopy}>
+              <AlertTriangle size={16} aria-hidden="true" />
+              <span>This device and your synced copy have different changes. Choose which plan to keep before syncing continues.</span>
+            </span>
+            <div className={styles.btnRow}>
+              <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={() => sync.loadCloud()}>
+                Load newer cloud plan
+              </button>
+              <button type="button" className={styles.btn} onClick={() => sync.keepLocal()}>
+                Keep this device&apos;s plan
+              </button>
+            </div>
+          </section>
         )}
 
         {showOnboarding ? (
@@ -814,7 +812,9 @@ export default function Workspace() {
 
                     <p className={styles.formNote}>
                       <ShieldCheck size={16} aria-hidden="true" />
-                      <span>Your answers stay in this browser. They are never sent to a server and are not included in share links.</span>
+                      <span>{syncConfigured
+                        ? 'Your answers stay in this browser unless you use Private Sync, which syncs your full plan end-to-end encrypted across devices. Read-only share links never include it.'
+                        : 'Your answers stay in this browser. They are never sent to a server and are not included in share links.'}</span>
                     </p>
                   </>
                 ) : (
@@ -867,7 +867,9 @@ export default function Workspace() {
                         <input id="fields" className={styles.control} type="text" maxLength={160}
                           placeholder="e.g. Engineering, Business, Computing" value={answers.fields}
                           onChange={(event) => updateAnswers({ fields: event.target.value }) } />
-                        <p className={styles.help}>A quick note for yourself. Kept on this device and never shared.</p>
+                        <p className={styles.help}>{syncConfigured
+                          ? 'A quick note for yourself. Stays in this browser unless you use Private Sync, which includes it end-to-end encrypted. Never included in read-only share links.'
+                          : 'A quick note for yourself. Kept on this device and never shared.'}</p>
                       </div>
 
                       <div className={styles.field}>
@@ -908,10 +910,9 @@ export default function Workspace() {
                             <option key={option.value} value={option.value}>{option.label}</option>
                           ))}
                         </select>
-                        <p className={styles.help}>
-                          Only a band, never an exact score. It stays on this device
-                          and is never included in share links.
-                        </p>
+                        <p className={styles.help}>{syncConfigured
+                          ? 'Only a band, never an exact score. Stays in this browser unless you use Private Sync, which includes it end-to-end encrypted. Never included in read-only share links.'
+                          : 'Only a band, never an exact score. It stays on this device and is never included in share links.'}</p>
                       </div>)}
                     </div>
                   </>
@@ -1061,16 +1062,31 @@ export default function Workspace() {
               )}
 
               {tab === 'progress' && (
-                <Progress key={answers.qualification+selectedKey} schools={selectedSchools} today={today} value={plan.progress}
+                <Progress key={`${answers.qualification}${selectedKey}:${syncGeneration}`} schools={selectedSchools} today={today} value={plan.progress}
                   onChange={(value) => setPlan((prev) => ({ ...prev, progress: value })) } />
               )}
 
               {tab === 'share' && (
-                <div className={styles.dataGrid}>
+                <div className={styles.shareTab}>
+                  {sync.enabled && (
+                    <SyncPanel
+                      linked={sync.linked}
+                      busy={sync.busy}
+                      link={sync.link}
+                      copyText={copyText}
+                      onEnable={() => { sync.enable() }}
+                      onUnlink={() => { sync.unlink() }}
+                      onRotate={() => { sync.rotate() }}
+                    />
+                  )}
+                  <div className={styles.dataGrid}>
                   <section className={styles.card} aria-labelledby="share-heading">
-                    <h2 id="share-heading" className={styles.cardTitle}>Share your shortlist</h2>
+                    <div>
+                      <p className={styles.panelLabel}>Read-only shortlist link</p>
+                      <h2 id="share-heading" className={styles.cardTitle}>Share your shortlist</h2>
+                    </div>
                     <p className={styles.cardCopy}>
-                      The link contains only the university IDs you picked. It never
+                      This read-only link contains only the university IDs you picked. It never
                       includes your ORD date, GPA, study-field note or progress.
                     </p>
                     <div className={styles.sharePreview}>
@@ -1169,10 +1185,10 @@ export default function Workspace() {
                         <>
                           <p className={styles.cardCopy}>
                             Remove your answers and progress from this browser. This
-                            cannot be undone unless you downloaded a backup first.
+                            cannot be undone unless you downloaded a backup first.{syncConfigured && ' Any Private Sync link is unlinked first.'}
                           </p>
                           <div className={styles.btnRow}>
-                            <button type="button" className={`${styles.btn} ${styles.btnDanger}`} onClick={() => setConfirmReset(true)}>
+                            <button type="button" className={`${styles.btn} ${styles.btnDanger}`} onClick={() => { setResetError(''); setConfirmReset(true) }}>
                               <RotateCcw size={16} aria-hidden="true" />
                               Reset all local data
                             </button>
@@ -1181,24 +1197,29 @@ export default function Workspace() {
                       ) : (
                         <div className={styles.confirmBox} role="group" aria-label="Confirm local data reset">
                           <p className={styles.cardCopy}>
-                            This permanently clears your local plan. Download a backup
-                            first if you want to keep it.
+                            This permanently clears your local plan.{syncConfigured && ' It also unlinks Private Sync if this device is linked.'} Download a backup first if you want to keep it.
                           </p>
+                          {resetError && (
+                            <p className={styles.errorText} role="alert"><AlertTriangle size={16} aria-hidden="true" /><span>{resetError}</span></p>
+                          )}
                           <div className={styles.btnRow}>
                             <button type="button" className={`${styles.btn} ${styles.btnDanger}`} onClick={handleReset}>
                               <RotateCcw size={16} aria-hidden="true" />
                               Yes, clear everything
                             </button>
-                            <button type="button" className={styles.btn} onClick={() => setConfirmReset(false)}>Cancel</button>
+                            <button type="button" className={styles.btn} onClick={() => { setResetError(''); setConfirmReset(false) }}>Cancel</button>
                           </div>
                         </div>
                       )}
                       <p className={styles.finePrint}>
                         <ShieldCheck size={16} aria-hidden="true" />
-                        <span>No account, no analytics, no server sync. Share links exclude ORD, GPA, notes and progress by design.</span>
+                        <span>{syncConfigured
+                          ? 'No account, no analytics. Private Sync is optional and end-to-end encrypted; read-only share links exclude ORD, GPA, notes and progress by design.'
+                          : 'No account, no analytics, no server sync. Share links exclude ORD, GPA, notes and progress by design.'}</span>
                       </p>
                     </section>
                   </div>
+                </div>
                 </div>
               )}
             </div>
