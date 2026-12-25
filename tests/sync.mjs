@@ -4,10 +4,11 @@ import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 const BASE=(process.env.BASE_URL||'http://localhost:3131').replace(/\/$/,'')
 const NOW=new Date('2026-12-23T10:00:00+08:00')
-const [INITIAL,A_EDIT,B_EDIT,OFFLINE,CLOUD,A_LOAD,A_KEEP,B_STALE,AFTER_UNLINK,STALE_TAB]=[
+const [INITIAL,A_EDIT,B_EDIT,OFFLINE,CLOUD,A_LOAD,A_KEEP,B_STALE,AFTER_UNLINK,STALE_TAB,QUOTA_CLOUD,INCOMING_PREV]=[
   'Initial NUS draft [sync-init-1]','Device A edit [sync-a-2]','Device B edit [sync-b-3]','Offline draft [sync-offline-4]',
   'Newer cloud plan [sync-cloud-5]','Device A conflict draft [sync-load-6]','Device A kept draft [sync-keep-7]',
   'Old device edit after rotation [sync-stale-8]','After unlink note [sync-unlink-9]','Stale tab edit [sync-stale-tab-10]',
+  'Quota cloud update [sync-quota-11]','Previous local plan [sync-incoming-12]',
 ]
 function createMock(){
   const rows=new Map(), offline=new Set(), requests=[]
@@ -46,6 +47,19 @@ const syncStore=page=>page.evaluate(()=>localStorage.getItem('ordinary.sync.v1')
 const note=page=>page.locator('main textarea').first()
 const rev=()=>mock.rows.get(id)?.revision??0
 async function share(page){ await button(page,'Share plan').click(); await expect(page.locator('#share-heading')).toBeVisible() }
+async function openAt(url,label){
+  const context=await browser.newContext({viewport:{width:1280,height:900},timezoneId:'Asia/Singapore',reducedMotion:'reduce'})
+  await context.route('**/api/sync/*',route=>mock.handle(route,label))
+  const page=await context.newPage(); page.setDefaultTimeout(8000); await page.clock.setFixedTime(NOW)
+  page.on('pageerror',error=>errors.push(error.message)); page.on('dialog',dialog=>void dialog.accept())
+  await page.goto(url); return page
+}
+async function failWrites(page,key){
+  await page.evaluate(key=>{
+    const original=localStorage.setItem.bind(localStorage)
+    localStorage.setItem=(name,value)=>{ if(name===key) throw new DOMException('Quota exceeded','QuotaExceededError'); return original(name,value) }
+  },key)
+}
 async function edit(page,text){
   await button(page,'Progress').click(); await expect(note(page)).toBeVisible(); await note(page).fill(text)
   await expect(note(page)).toHaveValue(text); await expect.poll(()=>plan(page)).toContain(text)
@@ -104,7 +118,7 @@ try{
   const contextB=await browser.newContext({viewport:{width:1280,height:900},timezoneId:'Asia/Singapore',reducedMotion:'reduce'})
   await contextB.route('**/api/sync/*',route=>mock.handle(route,'B'))
   const pageB=await contextB.newPage(); pageB.setDefaultTimeout(8000)
-  pageB.on('pageerror',error=>errors.push(error.message)); await pageB.clock.setFixedTime(NOW)
+  pageB.on('pageerror',error=>errors.push(error.message)); pageB.on('dialog',dialog=>void dialog.accept()); await pageB.clock.setFixedTime(NOW)
   await pageB.goto(linkA)
   await expect(pageB.getByText('Your university plan',{exact:true})).toBeVisible()
   await expect.poll(()=>pageB.evaluate(()=>location.hash)).toBe('')
@@ -152,6 +166,9 @@ try{
   await focus(pageB); await expect(pageB.getByText(/Cloud copy deleted/)).toBeVisible()
   await edit(pageB,B_STALE); await focus(pageB)
   expect(mock.rows.has(oldId)).toBe(false); expect(mock.rows.get(id)).toEqual(newRow); expect(mock.requests.filter(request=>request.label==='B'&&request.endpoint==='push').length).toBe(pushesB)
+  await share(pageB); await expect(button(pageB,'Show Private Sync Link')).toHaveCount(0); await expect(button(pageB,'Rotate sync link')).toHaveCount(0)
+  await expect(button(pageB,'Unlink this device')).toBeVisible(); await button(pageB,'Unlink this device').click()
+  await expect.poll(()=>syncStore(pageB)).toBeNull(); expect(await plan(pageB)).toContain(B_STALE)
   // Open a second tab in A while linked; it shares metadata with the original tab.
   const pageA2=await contextA.newPage(); pageA2.setDefaultTimeout(8000); await pageA2.clock.setFixedTime(NOW); pageA2.on('pageerror',error=>errors.push(error.message))
   await pageA2.goto(BASE+'/plan'); await expect(pageA2.getByText('Your university plan',{exact:true})).toBeVisible()
@@ -184,6 +201,78 @@ try{
   await share(pageM); await expect(button(pageM,'Sync across devices')).toBeVisible(); await expect(pageM.locator('#sync-url')).toHaveCount(0)
   expect(await syncStore(pageM)).toBeNull(); expect(mock.requests.filter(request=>request.label==='M'&&request.endpoint!=='status')).toHaveLength(0)
   expect(await pageM.evaluate(secret=>Object.keys(localStorage).some(key=>localStorage.getItem(key)?.includes(secret)),secretA)).toBe(false)
+  // Quota failure on plan storage during focus pull keeps local plan and sync revision.
+  const pageD=await openAt(linkNew,'D'); await expect(pageD.getByText('Your university plan',{exact:true})).toBeVisible(); await expect.poll(()=>plan(pageD)).toContain(A_KEEP)
+  await button(pageD,'Progress').click(); await expect(note(pageD)).toHaveValue(A_KEEP)
+  const pageQ=await openAt(linkNew,'Q'); await expect(pageQ.getByText('Your university plan',{exact:true})).toBeVisible(); await expect.poll(()=>plan(pageQ)).toContain(A_KEEP)
+  await button(pageQ,'Progress').click(); await expect(note(pageQ)).toHaveValue(A_KEEP)
+  const quotaPlan=await plan(pageQ), quotaRev=JSON.parse(await syncStore(pageQ)).revision
+  await edit(pageD,QUOTA_CLOUD); await focus(pageD); await expect.poll(()=>mock.rows.get(id).revision).toBeGreaterThan(quotaRev)
+  await failWrites(pageQ,'ordinary.plan.v1')
+  const qPulls=mock.requests.filter(request=>request.label==='Q'&&request.endpoint==='pull').length
+  await focus(pageQ); await expect.poll(()=>mock.requests.filter(request=>request.label==='Q'&&request.endpoint==='pull').length).toBeGreaterThan(qPulls)
+  await expect(pageQ.getByText(/could not save the cloud plan|Local saving failed/i)).toBeVisible()
+  expect(await plan(pageQ)).toBe(quotaPlan); await expect(note(pageQ)).toHaveValue(A_KEEP)
+  expect(JSON.parse(await syncStore(pageQ)).revision).toBe(quotaRev)
+  await pageQ.reload()
+  await expect(pageQ.getByText('Your university plan',{exact:true})).toBeVisible()
+  await button(pageQ,'Progress').click(); await expect(note(pageQ)).toHaveValue(QUOTA_CLOUD)
+  await expect.poll(()=>plan(pageQ)).toContain(QUOTA_CLOUD)
+  await expect.poll(async()=>JSON.parse(await syncStore(pageQ)).revision).toBe(quotaRev+1)
+  // Failed sync metadata write on incoming link keeps prior local plan; reload then retry works.
+  const pageI=await openAt(BASE+'/plan','I')
+  await pageI.locator('#qualification').waitFor(); await button(pageI,'Continue').click(); await button(pageI,'See my plan').click(); await edit(pageI,INCOMING_PREV)
+  await failWrites(pageI,'ordinary.sync.v1')
+  const incomingHash=new URL(linkNew).hash, incomingPulls=()=>mock.requests.filter(request=>request.label==='I'&&request.endpoint==='pull').length
+  const iBefore=incomingPulls(); await pageI.evaluate(hash=>{location.hash=hash},incomingHash); await expect.poll(incomingPulls).toBeGreaterThan(iBefore)
+  await expect(pageI.getByText(/could not save.*sync|sync paused/i)).toBeVisible()
+  await expect.poll(()=>pageI.evaluate(()=>location.hash)).toBe('')
+  expect(await syncStore(pageI)).toBeNull(); expect(await plan(pageI)).toContain(INCOMING_PREV); expect(await plan(pageI)).not.toContain(QUOTA_CLOUD)
+  await expect(note(pageI)).toHaveValue(INCOMING_PREV)
+  await share(pageI); await expect(button(pageI,'Sync across devices')).toBeVisible(); await expect(pageI.locator('#sync-url')).toHaveCount(0)
+  const iStatuses=mock.requests.filter(request=>request.label==='I'&&request.endpoint==='status').length
+  await pageI.reload()
+  await expect.poll(()=>mock.requests.filter(request=>request.label==='I'&&request.endpoint==='status').length).toBeGreaterThan(iStatuses)
+  await expect(pageI.getByText('Your university plan',{exact:true})).toBeVisible(); await expect.poll(()=>plan(pageI)).toContain(INCOMING_PREV)
+  await pageI.evaluate(hash=>{location.hash=hash},incomingHash)
+  await expect.poll(()=>plan(pageI)).toContain(QUOTA_CLOUD); await expect.poll(()=>syncStore(pageI)).toContain(secretNew)
+  await button(pageI,'Progress').click(); await expect(note(pageI)).toHaveValue(QUOTA_CLOUD)
+  await expect.poll(()=>pageI.evaluate(()=>location.hash)).toBe('')
+  // Linked page with server status disabled can still unlink without exposing or rotating its link.
+  let disabledStatuses=0
+  await pageI.route('**/api/sync/status',route=>{ disabledStatuses++; return route.fulfill({status:200,contentType:'application/json',body:'{"enabled":false}'}) })
+  await pageI.reload(); await expect.poll(()=>disabledStatuses).toBeGreaterThan(0)
+  await expect(pageI.getByText('Your university plan',{exact:true})).toBeVisible(); await share(pageI)
+  await expect(button(pageI,'Unlink this device')).toBeVisible(); await expect(button(pageI,'Show Private Sync Link')).toHaveCount(0)
+  await expect(button(pageI,'Rotate sync link')).toHaveCount(0); await expect(pageI.locator('#sync-url')).toHaveCount(0)
+  expect(await plan(pageI)).toContain(QUOTA_CLOUD)
+  await button(pageI,'Unlink this device').click(); await expect.poll(()=>syncStore(pageI)).toBeNull()
+  await button(pageI,'Progress').click(); await expect(note(pageI)).toHaveValue(QUOTA_CLOUD)
+  // Declining a new private link on a clean device stores no metadata and uploads nothing; retry can accept.
+  const rowBeforeJ={...mock.rows.get(id)}
+  const contextJ=await browser.newContext({viewport:{width:1280,height:900},timezoneId:'Asia/Singapore',reducedMotion:'reduce'})
+  await contextJ.route('**/api/sync/*',route=>mock.handle(route,'J'))
+  const pageJ=await contextJ.newPage(); pageJ.setDefaultTimeout(8000); await pageJ.clock.setFixedTime(NOW); pageJ.on('pageerror',error=>errors.push(error.message))
+  let declined=0; pageJ.once('dialog',dialog=>{ declined++; void dialog.dismiss() }); await pageJ.goto(linkNew)
+  await expect.poll(()=>declined).toBe(1); await expect(pageJ.getByText(/not opened|not accepted|unchanged|declined|cancel/i)).toBeVisible()
+  await expect.poll(()=>pageJ.evaluate(()=>location.hash)).toBe('')
+  expect(await syncStore(pageJ)).toBeNull(); expect(await plan(pageJ)).not.toContain(QUOTA_CLOUD)
+  expect(mock.requests.filter(request=>request.label==='J'&&request.endpoint==='push')).toHaveLength(0); expect(mock.rows.get(id)).toEqual(rowBeforeJ)
+  pageJ.on('dialog',dialog=>void dialog.accept()); await pageJ.goto(linkNew)
+  await expect(pageJ.getByText('Your university plan',{exact:true})).toBeVisible(); await expect.poll(()=>plan(pageJ)).toContain(QUOTA_CLOUD)
+  await expect.poll(()=>syncStore(pageJ)).toContain(secretNew); await expect.poll(()=>pageJ.evaluate(()=>location.hash)).toBe('')
+  // Pending corrupt local plan surfaces conflict across reloads without upload; loading cloud restores the existing revision.
+  const invalidPlan='{"version":1,"answers":', metaJ=JSON.parse(await syncStore(pageJ)), rowBeforeRecovery={...mock.rows.get(id)}, pushesBeforeRecovery=mock.requests.filter(request=>request.endpoint==='push').length
+  await pageJ.evaluate(({invalidPlan,metaJ})=>{ localStorage.setItem('ordinary.plan.v1',invalidPlan); localStorage.setItem('ordinary.sync.v1',JSON.stringify({...metaJ,pending:true})) },{invalidPlan,metaJ})
+  const recoveryPrompt=pageJ.getByRole('alert',{name:'Sync conflict'}), recovery=()=>pageJ.evaluate(()=>localStorage.getItem('ordinary.plan.v1.recovery'))
+  await pageJ.reload(); await expect(recoveryPrompt).toBeVisible(); await expect.poll(recovery).toBe(invalidPlan)
+  expect(mock.rows.get(id)).toEqual(rowBeforeRecovery); expect(mock.requests.filter(request=>request.endpoint==='push').length).toBe(pushesBeforeRecovery)
+  await pageJ.reload(); await expect(recoveryPrompt).toBeVisible(); await expect.poll(recovery).toBe(invalidPlan)
+  expect(mock.rows.get(id)).toEqual(rowBeforeRecovery); expect(mock.requests.filter(request=>request.endpoint==='push').length).toBe(pushesBeforeRecovery)
+  await button(pageJ,'Load newer cloud plan').click(); await expect(recoveryPrompt).toBeHidden()
+  await expect.poll(()=>plan(pageJ)).toContain(QUOTA_CLOUD); await button(pageJ,'Progress').click(); await expect(note(pageJ)).toHaveValue(QUOTA_CLOUD)
+  const metaAfter=JSON.parse(await syncStore(pageJ)); expect(metaAfter.pending).toBe(false); expect(metaAfter.revision).toBe(metaJ.revision)
+  expect(mock.rows.get(id)).toEqual(rowBeforeRecovery); expect(mock.requests.filter(request=>request.endpoint==='push').length).toBe(pushesBeforeRecovery)
   // Request privacy and encryption metadata.
   const pushes=mock.requests.filter(request=>request.endpoint==='push')
   for(const push of pushes){
@@ -191,7 +280,7 @@ try{
     expect(Number.isInteger(push.body.expected_revision)&&push.body.ciphertext.length>0&&push.body.iv.length>0).toBe(true)
   }
   expect(new Set(pushes.map(push=>push.body.iv)).size).toBe(pushes.length)
-  const privateValues=[secretA,secretNew,linkA,linkNew,INITIAL,A_EDIT,B_EDIT,OFFLINE,CLOUD,A_LOAD,A_KEEP,B_STALE,AFTER_UNLINK,STALE_TAB]
+  const privateValues=[secretA,secretNew,linkA,linkNew,INITIAL,A_EDIT,B_EDIT,OFFLINE,CLOUD,A_LOAD,A_KEEP,B_STALE,AFTER_UNLINK,STALE_TAB,QUOTA_CLOUD,INCOMING_PREV]
   for(const request of mock.requests) for(const value of privateValues) expect(request.url+'\n'+request.raw).not.toContain(value)
   assert.deepEqual(errors,[])
 }finally{

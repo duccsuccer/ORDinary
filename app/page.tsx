@@ -12,7 +12,7 @@ import './home.css'
 const questions = [
   ['Can I start without an ORD date?', 'Yes. Leave the date blank to start a checklist and compare universities. Add your ORD later to check for conflicts.'],
   ['How are dates checked?', 'We check official university pages for diploma, Singapore A-Level and IB applicants. Unconfirmed dates stay out of deadline calculations. Check the sources before submitting.'],
-  ['Who can see my plan?', 'Anyone using this browser profile can see your plan. Shared links include only selected universities. Private backups can contain personal details.'],
+  ['Who can see my plan?', 'Anyone using this browser profile can see your plan. Read-only shortlist links share only your selected universities; anyone with an optional Private Sync Link can read and edit your full plan. Private backups can contain personal details.'],
   ['Is this an official service?', 'ORDinary is independent. Only your university can confirm eligibility, reservation and reporting requirements.']
 ]
 

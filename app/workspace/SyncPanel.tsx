@@ -11,7 +11,7 @@ type SyncPanelProps = {
   link: string
   copyText: (text: string) => Promise<boolean>
   onEnable: () => void
-  onUnlink: () => void
+  onUnlink: () => boolean
   onRotate: () => void
 }
 
@@ -24,6 +24,12 @@ export default function SyncPanel({ linked, busy, link, copyText, onEnable, onUn
     setCopyMessage(copied ? 'Private Sync Link copied to clipboard.' : 'Could not copy automatically. Select the link above and copy it.')
   }
 
+  function handleUnlink(): void {
+    if (!onUnlink()) return
+    setShowLink(false)
+    setCopyMessage('')
+  }
+
   function handleEnable(): void {
     setCopyMessage('')
     setShowLink(true)
@@ -33,7 +39,6 @@ export default function SyncPanel({ linked, busy, link, copyText, onEnable, onUn
   function handleRotate(): void {
     if (!window.confirm('Rotate the sync link? The old link will stop working for new updates. Anyone with the old link keeps any copy they already saved.')) return
     setCopyMessage('')
-    setShowLink(true)
     onRotate()
   }
 
@@ -57,7 +62,11 @@ export default function SyncPanel({ linked, busy, link, copyText, onEnable, onUn
         </div>
       ) : (
         <>
-          <p className={styles.statusText}>This device is linked. Changes sync when saved.</p>
+          <p className={styles.statusText}>
+            {link
+              ? 'This device is linked. Changes sync when saved.'
+              : 'This device is linked, but sync is not active right now. Your plan stays in this browser.'}
+          </p>
           {link && !showLink && (
             <div className={styles.btnRow}>
               <button type="button" className={styles.btn} onClick={() => setShowLink(true)}>
@@ -84,11 +93,13 @@ export default function SyncPanel({ linked, busy, link, copyText, onEnable, onUn
             </div>
           )}
           <div className={styles.btnRow}>
-            <button type="button" className={styles.btn} onClick={handleRotate} disabled={busy}>
-              <RotateCcw size={16} aria-hidden="true" />
-              Rotate sync link
-            </button>
-            <button type="button" className={`${styles.btn} ${styles.btnDanger}`} onClick={onUnlink} disabled={busy}>
+            {link && (
+              <button type="button" className={styles.btn} onClick={handleRotate} disabled={busy}>
+                <RotateCcw size={16} aria-hidden="true" />
+                Rotate sync link
+              </button>
+            )}
+            <button type="button" className={`${styles.btn} ${styles.btnDanger}`} onClick={handleUnlink} disabled={busy}>
               <X size={16} aria-hidden="true" />
               Unlink this device
             </button>

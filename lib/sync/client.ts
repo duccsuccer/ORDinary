@@ -8,8 +8,8 @@ import { decrypt, deriveKeys, encrypt, newSecret, validSecret } from './crypto'
 const KEY = 'ordinary.sync.v1'
 const DEBOUNCE = 1500
 const FETCH_TIMEOUT = 15000
-type Meta = { secret: string; revision: number; pending: boolean }
-type Props = { ready: boolean; blocked: boolean; plan: PlanState; apply: (plan: PlanState) => boolean }
+type Meta = { secret: string; revision: number; pending: boolean; recovery?: boolean }
+type Props = { ready: boolean; blocked: boolean; plan: PlanState; apply: (plan: PlanState, commitMetadata: () => boolean) => boolean }
 type Setters = { enabled: (v: boolean) => void; secret: (v: string | null) => void; revision: (v: number) => void; busy: (v: boolean) => void; status: (v: string) => void; conflict: (v: boolean) => void }
 type Reply = { status: number; data: unknown }
 
@@ -27,8 +27,8 @@ function readStored(): { meta: Meta | null; bad: boolean } {
     const raw = window.localStorage.getItem(KEY)
     if (raw === null) return { meta: null, bad: false }
     const v: unknown = JSON.parse(raw)
-    if (isRec(v) && typeof v.secret === 'string' && validSecret(v.secret) && revOf(v.revision) !== null && typeof v.pending === 'boolean') {
-      return { meta: { secret: v.secret, revision: v.revision as number, pending: v.pending }, bad: false }
+    if (isRec(v) && typeof v.secret === 'string' && validSecret(v.secret) && revOf(v.revision) !== null && typeof v.pending === 'boolean' && (v.recovery === undefined || typeof v.recovery === 'boolean')) {
+      return { meta: { secret: v.secret, revision: v.revision as number, pending: v.pending, ...(v.recovery === true ? { recovery: true } : {}) }, bad: false }
     }
   } catch { return { meta: null, bad: true } }
   return { meta: null, bad: true } // corrupt metadata fails closed and is never deleted here
@@ -42,7 +42,6 @@ function removeStored(): boolean {
 
 function createSync(set: Setters, initialPlan: PlanState) {
   let props: Props = { ready: false, blocked: false, plan: initialPlan, apply: () => false }
-  const defaultJson = JSON.stringify(initialPlan)
   let started = false, gen = 0, timer: ReturnType<typeof setTimeout> | null = null
   let active: 'pull' | 'push' | 'task' | null = null
   let opCtrl: AbortController | null = null, statusCtrl: AbortController | null = null
@@ -141,7 +140,7 @@ function createSync(set: Setters, initialPlan: PlanState) {
     clearTimer()
     timer = setTimeout(() => {
       timer = null
-      if (!meta?.pending || paused || deleted || conflictRev !== null || !serverOn || !props.ready || props.blocked) return
+      if (!meta?.pending || meta.recovery || paused || deleted || conflictRev !== null || !serverOn || !props.ready || props.blocked) return
       if (!run('push', (g, signal) => pushOnce(g, signal))) schedulePush(DEBOUNCE)
     }, delay)
   }
@@ -150,33 +149,30 @@ function createSync(set: Setters, initialPlan: PlanState) {
   function markDeleted(m: Meta) {
     if (meta?.secret !== m.secret) return
     saveMeta(m, { ...m, pending: false })
+    if (started) set.revision(0) // Hide link/QR without changing stored revision; unlink stays available.
     deleted = true
     clearTimer(); showConflict(null)
     set.status('Cloud copy deleted. Sync paused so this device will not recreate it; unlink to start over.')
   }
   function applyLocal(nextPlan: PlanState, expected: Meta | null, next: Meta, g: number): boolean {
     if (rawMeta() !== metaJson(expected) || !alive(g)) { pauseSync('Sync settings changed in another tab. Reload this page before syncing again.'); return false }
-    const json = JSON.stringify(nextPlan), prevCloud = cloudJson, prevSeen = seenJson
-    cloudJson = json; seenJson = json
     let ok = false
-    try { ok = props.apply(nextPlan) } catch { ok = false }
+    try { ok = props.apply(nextPlan, () => alive(g) && saveMeta(expected, next, g)) } catch { ok = false }
     if (!ok) {
-      cloudJson = prevCloud; seenJson = prevSeen
-      set.status('Local storage could not save the cloud plan. Nothing was replaced.')
+      if (!paused) set.status('Could not save the cloud plan locally. Your plan and link were kept; try again.')
       return false
     }
-    const stored = saveMeta(expected, next, g)
+    // Only mark content synced once both plan and metadata are durably stored.
+    cloudJson = JSON.stringify(nextPlan); seenJson = cloudJson
     deleted = false; initialFor = next.secret
     showConflict(null)
-    if (!stored) return false
-    cloudJson = json
     return true
   }
 
   async function pushOnce(g: number, signal: AbortSignal, keepRev?: number) {
     const m = meta
     if (!m || !alive(g, m.secret) || !serverOn || !props.ready || deleted) return
-    if (conflictRev !== null && keepRev === undefined) return
+    if ((m.recovery || conflictRev !== null) && keepRev === undefined) return
     if (props.blocked) { if (keepRev !== undefined) set.status('Finish editing before keeping local changes.'); return }
     if (!saveMeta(m, { ...m, pending: true }, g)) return
     const json = JSON.stringify(props.plan)
@@ -210,7 +206,7 @@ function createSync(set: Setters, initialPlan: PlanState) {
   async function pullOnce(manual: boolean, g: number, signal: AbortSignal) {
     const m = meta
     if (!m || !alive(g, m.secret) || !serverOn || !props.ready) return
-    if (conflictRev !== null && !manual) return
+    if ((meta?.recovery || conflictRev !== null) && !manual) return
     if (props.blocked) { if (manual) set.status('Finish editing before loading cloud changes.'); return }
     const rev0 = m.revision, json0 = JSON.stringify(props.plan), seen0 = seenJson
     const res = await pullRow(m.secret, signal)
@@ -260,11 +256,12 @@ function createSync(set: Setters, initialPlan: PlanState) {
         if (!alive(g)) return
         const nextPlan = parsePlan(JSON.parse(plain))
         if (!alive(g)) return
-        if (props.plan.onboarded || JSON.stringify(props.plan) !== defaultJson) {
-          let yes = false
-          try { yes = window.confirm('Replace your current local plan with the plan from this sync link?') } catch { yes = false }
-          if (!yes || !alive(g)) { if (alive(g)) set.status('Sync link not opened. Current plan unchanged.'); return }
-        }
+        // Prompt only for a new secret (same-link openings are handled in tick), after decrypt + validation.
+        let yes = false
+        try {
+          yes = window.confirm('Open this private sync link? Anyone with the link can read and edit your future changes, so open only trusted links. Replace any local plan on this device with the cloud plan?')
+        } catch { yes = false }
+        if (!yes || !alive(g)) { if (alive(g)) set.status('Sync link not opened. Current plan unchanged.'); return }
         if (applyLocal(nextPlan, meta, { secret, revision: row.revision, pending: false }, g)) {
           set.secret(secret)
           set.status('Sync link connected. Cloud plan loaded.')
@@ -285,7 +282,7 @@ function createSync(set: Setters, initialPlan: PlanState) {
       }
       if (incoming) return
     }
-    if (!serverOn || !meta || deleted) return
+    if (!serverOn || !meta || deleted || meta.recovery) return
     if (initialFor !== meta.secret) {
       initialFor = meta.secret
       if (meta.pending) schedulePush(0)
@@ -321,6 +318,7 @@ function createSync(set: Setters, initialPlan: PlanState) {
     halt(); incoming = null
     const secret = /^#sync=([^&]+)$/.exec(hash)?.[1]
     if (!secret || params.getAll('sync').length !== 1 || !validSecret(secret)) { set.status('That sync link is malformed or mixes parameters. Nothing was changed.'); return }
+    if (!cryptoOk) { set.status('Encrypted sync is unavailable here (Web Crypto missing), so this sync link was not opened.'); return }
     if (paused) return // corrupt storage still scrubs, never links
     incoming = secret
     set.status('Checking sync link...')
@@ -351,7 +349,10 @@ function createSync(set: Setters, initialPlan: PlanState) {
       started = true
       const stored = readStored()
       if (stored.bad) { paused = true; set.status('Saved sync settings are unreadable. Sync is paused; the stored key was left untouched.') }
-      else applyMeta(stored.meta)
+      else {
+        applyMeta(stored.meta)
+        if (stored.meta?.recovery) showConflict(-1)
+      }
       window.addEventListener('hashchange', handleHash)
       window.addEventListener('focus', onFocus)
       window.addEventListener('online', onOnline)
@@ -388,12 +389,17 @@ function createSync(set: Setters, initialPlan: PlanState) {
       const had = meta !== null || rawMeta() != null
       halt()
       const ok = removeStored()
+      if (!ok) {
+        paused = true
+        set.status('Could not remove saved sync settings from this browser. Sync is paused here; retry unlink or clear site data.')
+        return false
+      }
       applyMeta(null)
+      paused = false
       deleted = false; incoming = null; initialFor = null; seenJson = null; cloudJson = null
       showConflict(null)
-      if (ok) paused = false
-      set.status(!ok ? 'Could not clear sync settings from local storage.' : had ? 'Sync unlinked on this device. Local plan kept.' : '')
-      return ok
+      set.status(had ? 'Sync unlinked on this device. Local plan kept.' : '')
+      return true
     },
     rotate() {
       const m = meta
@@ -459,8 +465,17 @@ function createSync(set: Setters, initialPlan: PlanState) {
         await pushOnce(g, signal, rev)
       })
     },
+    markRecovery(): boolean {
+      if (!meta) return true // Only already-linked devices, never local-only or fresh links.
+      if (!started || paused) return false
+      if (meta.recovery) { if (conflictRev === null) showConflict(-1); return true }
+      clearTimer()
+      if (!saveMeta(meta, { ...meta, pending: true, recovery: true })) return false
+      showConflict(-1)
+      return true
+    },
     saved(plan: PlanState) {
-      if (!started || paused || !meta || deleted) return
+      if (!started || paused || !meta || deleted || meta.recovery) return
       const json = JSON.stringify(plan)
       if (seenJson === null) { seenJson = json; return }
       if (json === seenJson) return
@@ -494,6 +509,6 @@ export function useSync(props: Props) {
   return {
     enabled, linked: secret !== null, busy, status, conflict,
     link: publishedLink,
-    enable: ctl.enable, unlink: ctl.unlink, rotate: ctl.rotate, loadCloud: ctl.loadCloud, keepLocal: ctl.keepLocal, saved: ctl.saved,
+    enable: ctl.enable, unlink: ctl.unlink, rotate: ctl.rotate, loadCloud: ctl.loadCloud, keepLocal: ctl.keepLocal, saved: ctl.saved, markRecovery: ctl.markRecovery,
   }
 }

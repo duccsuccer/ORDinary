@@ -148,24 +148,41 @@ export default function Workspace() {
     ready: hydrated,
     blocked: editing || !!storageError,
     plan,
-    apply: (next: PlanState) => {
+    apply: (next: PlanState, commitMetadata: () => boolean) => {
       if (editing || storageError || lastSaved.current === undefined) return false
+      const raw = JSON.stringify(next)
+      let previousRaw: string | null
       try {
-        if (window.localStorage.getItem(STORAGE_KEY) !== lastSaved.current) {
+        previousRaw = window.localStorage.getItem(STORAGE_KEY)
+        if (previousRaw !== lastSaved.current) {
           lastSaved.current = undefined
           setStorageError('Another tab changed the plan. Saving paused. Back up this tab and reload.')
           return false
         }
+        window.localStorage.setItem(STORAGE_KEY, raw)
       } catch {
-        setStorageError('Local saving failed. Download a backup before leaving this page.')
+        return false // Plan write failed; metadata untouched so retry can still work.
+      }
+      let committed = false
+      try { committed = commitMetadata() } catch { committed = false }
+      if (!committed) {
+        try {
+          if (previousRaw === null) window.localStorage.removeItem(STORAGE_KEY)
+          else window.localStorage.setItem(STORAGE_KEY, previousRaw)
+        } catch {
+          lastSaved.current = undefined
+          setStorageError('Could not restore the local plan after a failed sync save. Saving is paused; download a backup before leaving this page.')
+        }
         return false
       }
+      lastSaved.current = raw
       replacePlan(next, true)
       setSyncGeneration((generation) => generation + 1)
       return true
     },
   })
   const saved = sync.saved
+  const markSyncRecovery = sync.markRecovery
   const savedRef = useRef(saved)
   const syncConfigured = sync.enabled || sync.linked
   useEffect(() => {
@@ -306,6 +323,8 @@ export default function Workspace() {
           lastSaved.current = undefined
         }
       }
+      // Compromised or missing local storage on a linked device must never auto-upload default/recovered data.
+      if ((needsRecovery || savedRaw === null) && !markSyncRecovery()) lastSaved.current = undefined
       if (lastSaved.current === undefined) {
         setStorageError('Local saving is paused to protect existing data. Download a backup before leaving this page.')
       }
@@ -313,7 +332,7 @@ export default function Workspace() {
       if (warnings.length > 0) setNotice(warnings.join(' '))
       setHydrated(true)
     })
-  }, [today])
+  }, [today, markSyncRecovery])
 
   useEffect(() => {
     if (!hydrated || editing || !datesInRange(plan.answers) || lastSaved.current === undefined) return
@@ -1068,14 +1087,14 @@ export default function Workspace() {
 
               {tab === 'share' && (
                 <div className={styles.shareTab}>
-                  {sync.enabled && (
+                  {syncConfigured && (
                     <SyncPanel
                       linked={sync.linked}
                       busy={sync.busy}
-                      link={sync.link}
+                      link={sync.enabled ? sync.link : ''}
                       copyText={copyText}
                       onEnable={() => { sync.enable() }}
-                      onUnlink={() => { sync.unlink() }}
+                      onUnlink={() => sync.unlink()}
                       onRotate={() => { sync.rotate() }}
                     />
                   )}
