@@ -10,7 +10,7 @@ const DEBOUNCE = 1500
 const FETCH_TIMEOUT = 15000
 type Meta = { secret: string; revision: number; pending: boolean; recovery?: boolean }
 type Props = { ready: boolean; blocked: boolean; plan: PlanState; apply: (plan: PlanState, commitMetadata: () => boolean) => boolean }
-type Setters = { enabled: (v: boolean) => void; secret: (v: string | null) => void; revision: (v: number) => void; busy: (v: boolean) => void; status: (v: string) => void; conflict: (v: boolean) => void }
+type Setters = { enabled: (v: boolean) => void; secret: (v: string | null) => void; revision: (v: number) => void; busy: (v: boolean) => void; status: (v: string) => void; conflict: (v: boolean) => void; broken: (v: boolean) => void }
 type Reply = { status: number; data: unknown }
 
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null
@@ -198,7 +198,7 @@ function createSync(set: Setters, initialPlan: PlanState) {
     const pending = JSON.stringify(props.plan) !== json
     const next: Meta = { secret: m.secret, revision: rev, pending }
     if (!saveMeta(meta, next, g)) return
-    cloudJson = json; showConflict(null)
+    cloudJson = json; seenJson ??= json; showConflict(null)
     set.status(pending ? 'New local edits are waiting to sync.' : 'Synced.')
     if (pending && !props.blocked) schedulePush(DEBOUNCE)
   }
@@ -220,7 +220,26 @@ function createSync(set: Setters, initialPlan: PlanState) {
     }
     if (!manual) {
       if (meta.revision !== rev0 || meta.pending || JSON.stringify(props.plan) !== json0) return
-      if (row.revision === rev0) { set.status('Up to date.'); return }
+      if (row.revision === rev0) {
+        let plain: string
+        try {
+          const { key } = await deriveKeys(m.secret)
+          if (!alive(g, m.secret)) return
+          plain = await decrypt(key, row)
+          if (!alive(g, m.secret)) return
+          parsePlan(JSON.parse(plain))
+        } catch {
+          if (alive(g, m.secret)) set.status('Cloud plan could not be decrypted or read. Local plan unchanged.')
+          return
+        }
+        if (!alive(g, m.secret) || !meta) return
+        if (meta.revision !== rev0 || meta.pending || JSON.stringify(props.plan) !== json0) return
+        if (plain === json0) { set.status('Up to date.'); return }
+        if (!saveMeta(meta, { ...meta, pending: true })) return
+        schedulePush(0)
+        set.status('Found unsynced local changes; uploading them.')
+        return
+      }
     }
     let nextPlan: PlanState
     try {
@@ -378,7 +397,7 @@ function createSync(set: Setters, initialPlan: PlanState) {
       if (started || typeof window === 'undefined') return
       started = true
       const stored = readStored()
-      if (stored.bad) { paused = true; set.status('Saved sync settings are unreadable. Sync is paused; the stored key was left untouched.') }
+      if (stored.bad) { paused = true; set.broken(true); set.status('Saved sync settings are unreadable. Sync is paused; the stored key was left untouched.') }
       else {
         applyMeta(stored.meta)
         if (stored.meta?.recovery) showConflict(-1)
@@ -427,9 +446,11 @@ function createSync(set: Setters, initialPlan: PlanState) {
       }
       applyMeta(null)
       paused = false
+      set.broken(false)
       deleted = false; incoming = null; initialFor = null; seenJson = null; cloudJson = null
       showConflict(null)
       set.status(had ? 'Sync unlinked on this device. Local plan kept.' : '')
+      if (!statusDone && !statusFailed) void fetchStatus()
       return true
     },
     rotate() {
@@ -536,8 +557,8 @@ export function useSync(props: Props) {
   const { ready, blocked, plan } = props
   const [enabled, setEnabled] = useState(false), [secret, setSecret] = useState<string | null>(null)
   const [revision, setRevision] = useState(0), [busy, setBusy] = useState(false)
-  const [status, setStatus] = useState(''), [conflict, setConflict] = useState(false)
-  const [ctl] = useState(() => createSync({ enabled: setEnabled, secret: setSecret, revision: setRevision, busy: setBusy, status: setStatus, conflict: setConflict }, plan))
+  const [status, setStatus] = useState(''), [conflict, setConflict] = useState(false), [broken, setBroken] = useState(false)
+  const [ctl] = useState(() => createSync({ enabled: setEnabled, secret: setSecret, revision: setRevision, busy: setBusy, status: setStatus, conflict: setConflict, broken: setBroken }, plan))
 
   useEffect(() => { ctl.update(props) })
   useEffect(() => { ctl.start(); return () => ctl.stop() }, [ctl])
@@ -546,7 +567,7 @@ export function useSync(props: Props) {
   const origin = typeof window === 'undefined' ? '' : window.location.origin
   const publishedLink = revision > 0 && secret && origin ? `${origin}/plan#sync=${secret}` : ''
   return {
-    enabled, linked: secret !== null, busy, status, conflict,
+    enabled, linked: secret !== null, broken, busy, status, conflict,
     link: publishedLink,
     enable: ctl.enable, unlink: ctl.unlink, rotate: ctl.rotate, loadCloud: ctl.loadCloud, keepLocal: ctl.keepLocal, saved: ctl.saved, markRecovery: ctl.markRecovery,
   }

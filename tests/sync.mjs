@@ -316,11 +316,32 @@ try{
   await expect(pageK2.getByText(/Up to date|Updated from the cloud plan/i)).toBeVisible()
   await expect(button(pageK2,'Rotate sync link')).toBeVisible(); await expect(button(pageK2,'Unlink this device')).toBeVisible()
   await pageK2.evaluate(()=>{ window.__syncStorageSeen=0; window.addEventListener('storage',event=>{ if(event.key==='ordinary.sync.v1') window.__syncStorageSeen++ }) })
-  const tabRev=JSON.parse(await syncStore(pageK2)).revision
+  const tabRev=JSON.parse(await syncStore(pageK2)).revision, k2Plan=await plan(pageK2), pageJRowId=id
   await edit(pageK1,QUOTA_CLOUD+' tabs'); await focus(pageK1); await expect.poll(()=>mock.rows.get(id).revision).toBeGreaterThan(tabRev)
   await expect.poll(()=>pageK2.evaluate(()=>window.__syncStorageSeen)).toBeGreaterThan(0)
   await expect(button(pageK2,'Unlink this device')).toBeVisible(); await expect(button(pageK2,'Rotate sync link')).toBeVisible()
   await expect(pageK2.getByText(/cleared in another tab/i)).toHaveCount(0); expect(await syncStore(pageK2)).toContain(secretNew)
+  // Equal-revision pull detects an edit saved while paused after another tab rotated the link.
+  await share(pageK1); const kOldId=id, kOldSecret=secretNew
+  await button(pageK1,'Rotate sync link').click()
+  await expect.poll(()=>mock.rows.has(kOldId)).toBe(false); await expect.poll(()=>mock.rows.size).toBe(1)
+  id=[...mock.rows.keys()][0]; await expect.poll(rev).toBe(1)
+  await expect.poll(()=>syncStore(pageK1)).not.toContain(kOldSecret)
+  const kMeta=JSON.parse(await syncStore(pageK1)); secretNew=kMeta.secret; linkNew=BASE+'/plan#sync='+secretNew; assert.notEqual(secretNew,kOldSecret)
+  await expect(pageK2.getByText(/cleared in another tab/i)).toBeVisible()
+  await pageK2.evaluate(raw=>localStorage.setItem('ordinary.plan.v1',raw),k2Plan); await edit(pageK2,QUOTA_CLOUD+' k2')
+  const kPushes=mock.requests.filter(request=>request.endpoint==='push').length
+  await pageK2.reload(); await expect(pageK2.getByText('Your university plan',{exact:true})).toBeVisible()
+  await expect.poll(()=>mock.rows.get(id).revision).toBeGreaterThan(1)
+  await button(pageK2,'Progress').click(); await expect(note(pageK2)).toHaveValue(QUOTA_CLOUD+' k2')
+  expect(mock.requests.filter(request=>request.endpoint==='push').length).toBeGreaterThan(kPushes)
+  // Corrupt sync metadata shows a working unlink panel without a dead enable button, then checks availability after unlink.
+  const pageT=await openAt(linkNew,'T'); await expect(pageT.getByText('Your university plan',{exact:true})).toBeVisible(); await expect.poll(()=>syncStore(pageT)).toContain(secretNew)
+  await pageT.evaluate(()=>localStorage.setItem('ordinary.sync.v1','{bad')); await pageT.reload(); await expect(pageT.getByText(/Saved sync settings are unreadable/)).toBeVisible()
+  await share(pageT); await expect(pageT.getByText('This device is linked, but sync is not active right now. Your plan stays in this browser.')).toBeVisible()
+  await expect(button(pageT,'Unlink this device')).toBeVisible(); await expect(button(pageT,'Sync across devices')).toHaveCount(0)
+  await button(pageT,'Unlink this device').click(); await expect.poll(()=>syncStore(pageT)).toBeNull(); await expect(button(pageT,'Sync across devices')).toBeVisible()
+  expect(await plan(pageT)).toContain(QUOTA_CLOUD); await button(pageT,'Progress').click(); await expect(note(pageT)).toHaveValue(QUOTA_CLOUD+' k2')
   // A transient status failure keeps an incoming link pending until focus retries availability.
   const contextS=await browser.newContext({viewport:{width:1280,height:900},timezoneId:'Asia/Singapore',reducedMotion:'reduce'})
   let statusHits=0
@@ -333,11 +354,23 @@ try{
   await expect.poll(()=>plan(pageS)).toContain(QUOTA_CLOUD); await expect.poll(()=>syncStore(pageS)).toContain(secretNew)
   await expect(pageS.getByText('Your university plan',{exact:true})).toBeVisible(); await share(pageS)
   await expect(button(pageS,'Rotate sync link')).toBeVisible(); await expect(button(pageS,'Unlink this device')).toBeVisible()
+  // Recovery Keep local establishes the pushed plan as baseline so the next edit uploads.
+  const pageR=await openAt(linkNew,'R'); await expect(pageR.getByText('Your university plan',{exact:true})).toBeVisible(); await expect.poll(()=>syncStore(pageR)).toContain(secretNew)
+  const metaR=JSON.parse(await syncStore(pageR))
+  await pageR.evaluate(({invalidPlan,meta})=>{ localStorage.setItem('ordinary.plan.v1',invalidPlan); localStorage.setItem('ordinary.sync.v1',JSON.stringify({...meta,pending:true,recovery:true})) },{invalidPlan,meta:metaR})
+  const rStatus=pageR.waitForResponse(response=>new URL(response.url()).pathname==='/api/sync/status')
+  await pageR.reload(); await expect(pageR.getByRole('alert',{name:'Sync conflict'})).toBeVisible(); await rStatus
+  await button(pageR,"Keep this device's plan").click(); await expect(pageR.getByRole('alert',{name:'Sync conflict'})).toBeHidden()
+  await expect.poll(()=>mock.rows.get(id).revision).toBeGreaterThan(metaR.revision)
+  const keepRev=await rev(), keepPushes=mock.requests.filter(request=>request.endpoint==='push').length
+  await button(pageR,'Continue').click()
+  await expect.poll(()=>mock.requests.filter(request=>request.endpoint==='push').length).toBeGreaterThan(keepPushes)
+  await expect.poll(()=>mock.rows.get(id).revision).toBeGreaterThan(keepRev)
   // Deleting the cloud copy clears a recovery conflict without persisting recovery on the deleted record.
   await pageJ.evaluate(({invalidPlan,meta})=>{ localStorage.setItem('ordinary.plan.v1',invalidPlan); localStorage.setItem('ordinary.sync.v1',JSON.stringify({...meta,pending:true,recovery:true})) },{invalidPlan,meta:JSON.parse(await syncStore(pageJ))})
   const jStatus=pageJ.waitForResponse(response=>new URL(response.url()).pathname==='/api/sync/status')
   await pageJ.reload(); await expect(recoveryPrompt).toBeVisible(); await jStatus
-  mock.rows.delete(id); await focus(pageJ); await expect(recoveryPrompt).toBeHidden(); await expect(pageJ.getByText(/Cloud copy deleted/)).toBeVisible()
+  mock.rows.delete(pageJRowId); await focus(pageJ); await expect(recoveryPrompt).toBeHidden(); await expect(pageJ.getByText(/Cloud copy deleted/)).toBeVisible()
   expect(JSON.parse(await syncStore(pageJ)).recovery).toBeUndefined()
   await pageJ.reload(); await expect(recoveryPrompt).toHaveCount(0); await expect(pageJ.getByText(/Cloud copy deleted/)).toBeVisible()
   if(await button(pageJ,'Continue').isVisible().catch(()=>false)){ await button(pageJ,'Continue').click(); await button(pageJ,'See my plan').click() }

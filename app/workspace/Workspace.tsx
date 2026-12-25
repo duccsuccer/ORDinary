@@ -184,7 +184,7 @@ export default function Workspace() {
   const saved = sync.saved
   const markSyncRecovery = sync.markRecovery
   const savedRef = useRef(saved)
-  const syncConfigured = sync.enabled || sync.linked
+  const syncConfigured = sync.enabled || sync.linked || sync.broken
   useEffect(() => {
     savedRef.current = saved
   }, [saved])
@@ -1089,7 +1089,7 @@ export default function Workspace() {
                 <div className={styles.shareTab}>
                   {syncConfigured && (
                     <SyncPanel
-                      linked={sync.linked}
+                      linked={sync.linked || sync.broken}
                       busy={sync.busy}
                       conflict={sync.conflict}
                       link={sync.enabled ? sync.link : ''}
