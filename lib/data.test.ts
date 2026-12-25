@@ -1,9 +1,8 @@
 import { expect, it } from 'vitest'
-import { z } from 'zod'
 import { feeFacts, groupTopics } from '../app/compare/logic'
 import { buildOverview } from '../app/overview/engine'
 import { universities } from './data'
-import { diffDays } from './dates'
+import { diffDays, isValidIsoDate } from './dates'
 import { programmes } from './programmes'
 import { qualifications, schoolsFor, type Route } from './qualifications'
 import { routesA } from './routesA'
@@ -32,8 +31,13 @@ function nsFacts(school: Uni) {
 }
 
 it('validates AY2027/28 dates, citations and programme links against each institution', () => {
-  const iso = z.iso.date()
   const now = Date.now()
+  function checkReviewDate(checked: string, url: string) {
+    expect(isValidIsoDate(checked), url).toBe(true)
+    const age = now - Date.parse(checked + 'T00:00:00+08:00')
+    expect(age, url).toBeGreaterThanOrEqual(0)
+    expect(age, url).toBeLessThan(120 * 86400000)
+  }
   for (const route of qualifications) {
     // Check raw indices before the policy join can mask missing rows or citations.
     const rows = routeRows(route)
@@ -44,11 +48,13 @@ it('validates AY2027/28 dates, citations and programme links against each instit
       const label = route + ' ' + s.id
       expect(s.name, label).toBeTruthy()
       expect(s.docs.length, label).toBeGreaterThan(0)
-      expect(Boolean(s.resultsRelease), label).toBe(!s.open)
-      expect(iso.parse(s.close), label).toMatch(/^2027-/)
-      if (s.open) expect(iso.parse(s.open) <= s.close!, label).toBe(true)
-      if (s.report) {
-        expect(iso.parse(s.report) > s.close!, label).toBe(true)
+      expect(Boolean(s.resultsRelease), label).toBe(s.open === undefined)
+      expect(isValidIsoDate(s.close), label).toBe(true)
+      expect(s.close, label).toMatch(/^2027-/)
+      if (s.open !== undefined) expect(isValidIsoDate(s.open) && s.open <= s.close!, label).toBe(true)
+      expect(s.reportSource === undefined, label).toBe(s.report === undefined)
+      if (s.report !== undefined) {
+        expect(isValidIsoDate(s.report) && s.report > s.close!, label).toBe(true)
         expect(s.sources[s.reportSource!], label).toBeDefined()
       }
       for (const index of [s.windowSource, ...s.docs.map(d => d.source), ...s.facts.map(f => f.source)]) {
@@ -57,9 +63,7 @@ it('validates AY2027/28 dates, citations and programme links against each instit
       for (const source of s.sources) {
         checkLink(s.id, source.url)
         expect(source.title && source.evidence, label).toBeTruthy()
-        const age = now - Date.parse(iso.parse(source.checked) + 'T00:00:00+08:00')
-        expect(age, source.url).toBeGreaterThanOrEqual(0)
-        expect(age, source.url).toBeLessThan(120 * 86400000)
+        checkReviewDate(source.checked, source.url)
       }
     }
   }
@@ -67,6 +71,7 @@ it('validates AY2027/28 dates, citations and programme links against each instit
   for (const p of programmes) {
     checkLink(p.id, p.url)
     checkLink(p.id, p.fundingUrl)
+    checkReviewDate(p.checked, p.url)
   }
 })
 
