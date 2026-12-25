@@ -8,6 +8,7 @@ import styles from './Workspace.module.css'
 type SyncPanelProps = {
   linked: boolean
   busy: boolean
+  paused: boolean
   conflict: boolean
   link: string
   copyText: (text: string) => Promise<boolean>
@@ -16,7 +17,7 @@ type SyncPanelProps = {
   onRotate: () => void
 }
 
-export default function SyncPanel({ linked, busy, conflict, link, copyText, onEnable, onUnlink, onRotate }: SyncPanelProps) {
+export default function SyncPanel({ linked, busy, paused, conflict, link, copyText, onEnable, onUnlink, onRotate }: SyncPanelProps) {
   const [showLink, setShowLink] = useState(false)
   const [copyMessage, setCopyMessage] = useState('')
 
@@ -56,7 +57,7 @@ export default function SyncPanel({ linked, busy, conflict, link, copyText, onEn
 
       {!linked ? (
         <div className={styles.btnRow}>
-          <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={handleEnable} disabled={busy}>
+          <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={handleEnable} disabled={busy || paused}>
             <Share2 size={16} aria-hidden="true" />
             Sync across devices
           </button>

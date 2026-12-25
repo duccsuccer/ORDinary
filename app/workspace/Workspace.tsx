@@ -1093,6 +1093,7 @@ export default function Workspace() {
                     <SyncPanel
                       linked={sync.linked || sync.broken}
                       busy={sync.busy}
+                      paused={sync.paused}
                       conflict={sync.conflict}
                       link={sync.enabled ? sync.link : ''}
                       copyText={copyText}

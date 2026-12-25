@@ -322,6 +322,7 @@ try{
   await expect(button(pageK2,'Unlink this device')).toBeVisible(); await expect(button(pageK2,'Rotate sync link')).toBeVisible()
   await expect(pageK2.getByText(/cleared in another tab/i)).toHaveCount(0); expect(await syncStore(pageK2)).toContain(secretNew)
   // Equal-revision pull detects an edit saved while paused after another tab rotated the link.
+  let k2BusyRequests=0; pageK2.on('request',request=>{ const path=new URL(request.url()).pathname; if(path.startsWith('/api/sync/')&&!path.endsWith('/status')) k2BusyRequests++ })
   await share(pageK1); const kOldId=id, kOldSecret=secretNew
   await button(pageK1,'Rotate sync link').click()
   await expect.poll(()=>mock.rows.has(kOldId)).toBe(false); await expect.poll(()=>mock.rows.size).toBe(1)
@@ -329,6 +330,7 @@ try{
   await expect.poll(()=>syncStore(pageK1)).not.toContain(kOldSecret)
   const kMeta=JSON.parse(await syncStore(pageK1)); secretNew=kMeta.secret; linkNew=BASE+'/plan#sync='+secretNew; assert.notEqual(secretNew,kOldSecret); sensitive.push(secretNew,linkNew)
   await expect(pageK2.getByText(/cleared in another tab/i)).toBeVisible()
+  await expect(button(pageK2,'Sync across devices')).toBeVisible(); await expect(button(pageK2,'Sync across devices')).toBeDisabled(); expect(k2BusyRequests).toBe(0)
   await pageK2.evaluate(raw=>localStorage.setItem('ordinary.plan.v1',raw),k2Plan); await edit(pageK2,QUOTA_CLOUD+' k2')
   const kPushes=mock.requests.filter(request=>request.endpoint==='push').length
   await pageK2.reload(); await expect(pageK2.getByText('Your university plan',{exact:true})).toBeVisible()
@@ -532,6 +534,49 @@ try{
   expect(mock.requests.some(request=>request.label==='F'&&request.endpoint==='pull'&&request.body?.sync_id===newIdF)).toBe(true)
   expect(await syncStore(pageF)).toContain(secretNew); expect(mock.rows.get(id)?.revision).toBe(1)
   await pageF.unroute('**/api/sync/pull'); await contextF.unroute('**/api/sync/*')
+  // Reverting to cloud while a push is in flight keeps pending armed; a lost response ends in conflict.
+  const pageG=await openAt(linkNew,'G'); await expect(pageG.getByText('Your university plan',{exact:true})).toBeVisible(); await expect.poll(()=>syncStore(pageG)).toContain(secretNew)
+  await button(pageG,'Progress').click(); await expect(note(pageG)).toBeVisible()
+  const baselinePlanG=await plan(pageG), baselineNoteG=await note(pageG).inputValue(), inflightEdit=QUOTA_CLOUD+' [inflight edit]'
+  let heldG=0, releaseG=()=>{}
+  const gateG=new Promise(resolve=>{releaseG=resolve})
+  const pushRouteG=async route=>{
+    heldG++
+    const raw=route.request().postData()||'', body=JSON.parse(raw), current=mock.rows.get(body.sync_id)
+    mock.requests.push({label:'G',method:'POST',endpoint:'push',url:route.request().url(),raw,body,headers:route.request().headers(),status:0})
+    if(current&&current.revision===body.expected_revision) mock.rows.set(body.sync_id,{ciphertext:body.ciphertext,iv:body.iv,schema_version:body.schema_version,revision:current.revision+1,updated_at:new Date(Date.UTC(2026,11,23,6,0,0)).toISOString()})
+    await gateG
+    await route.abort()
+  }
+  await pageG.route('**/api/sync/push',pushRouteG)
+  await note(pageG).fill(inflightEdit); await expect(note(pageG)).toHaveValue(inflightEdit); await expect.poll(()=>plan(pageG)).toContain(inflightEdit)
+  await focus(pageG); await expect.poll(()=>heldG).toBe(1)
+  await pageG.getByRole('button',{name:/Undo: Edited personal notes/}).click(); await expect.poll(()=>plan(pageG)).toBe(baselinePlanG)
+  releaseG(); await expect(pageG.getByText(/Sync upload failed/)).toBeVisible(); await pageG.unroute('**/api/sync/push')
+  const conflictG=pageG.getByRole('alert',{name:'Sync conflict'}); await focus(pageG); await expect(conflictG).toBeVisible()
+  const revBeforeKeepG=await rev(); await button(pageG,"Keep this device's plan").click(); await expect(conflictG).toBeHidden()
+  await expect.poll(()=>mock.rows.get(id).revision).toBeGreaterThan(revBeforeKeepG); await expect(note(pageG)).toHaveValue(baselineNoteG)
+  // A held push returning 409 while reverted shows conflict and preserves the revert.
+  const pageH=await openAt(linkNew,'H'); await expect(pageH.getByText('Your university plan',{exact:true})).toBeVisible(); await expect.poll(()=>syncStore(pageH)).toContain(secretNew)
+  await button(pageH,'Progress').click(); await expect(note(pageH)).toBeVisible()
+  const baselinePlanH=await plan(pageH), baselineNoteH=await note(pageH).inputValue(), inflight409Edit=QUOTA_CLOUD+' [inflight 409 edit]'
+  let heldH=0, releaseH=()=>{}
+  const gateH=new Promise(resolve=>{releaseH=resolve})
+  const pushRouteH=async route=>{
+    heldH++
+    const raw=route.request().postData()||'', body=JSON.parse(raw)
+    mock.requests.push({label:'H',method:'POST',endpoint:'push',url:route.request().url(),raw,body,headers:route.request().headers(),status:409})
+    await gateH
+    await route.fulfill({status:409,contentType:'application/json',body:'{"error":"conflict"}'})
+  }
+  await pageH.route('**/api/sync/push',pushRouteH)
+  await note(pageH).fill(inflight409Edit); await expect(note(pageH)).toHaveValue(inflight409Edit); await expect.poll(()=>plan(pageH)).toContain(inflight409Edit)
+  await focus(pageH); await expect.poll(()=>heldH).toBe(1)
+  await pageH.getByRole('button',{name:/Undo: Edited personal notes/}).click(); await expect.poll(()=>plan(pageH)).toBe(baselinePlanH)
+  releaseH(); const conflictH=pageH.getByRole('alert',{name:'Sync conflict'}); await expect(conflictH).toBeVisible()
+  await pageH.unroute('**/api/sync/push')
+  const revBeforeKeepH=await rev(); await button(pageH,"Keep this device's plan").click(); await expect(conflictH).toBeHidden()
+  await expect.poll(()=>mock.rows.get(id).revision).toBeGreaterThan(revBeforeKeepH); await expect(note(pageH)).toHaveValue(baselineNoteH)
   // Recovery Keep local establishes the pushed plan as baseline so the next edit uploads.
   const pageR=await openAt(linkNew,'R'); await expect(pageR.getByText('Your university plan',{exact:true})).toBeVisible(); await expect.poll(()=>syncStore(pageR)).toContain(secretNew)
   const metaR=JSON.parse(await syncStore(pageR))
@@ -560,7 +605,7 @@ try{
     expect(Number.isInteger(push.body.expected_revision)&&push.body.ciphertext.length>0&&push.body.iv.length>0).toBe(true)
   }
   expect(new Set(pushes.map(push=>push.body.iv)).size).toBe(pushes.length)
-  const privateValues=[secretA,secretNew,linkA,linkNew,INITIAL,A_EDIT,B_EDIT,OFFLINE,CLOUD,A_LOAD,A_KEEP,B_STALE,AFTER_UNLINK,STALE_TAB,QUOTA_CLOUD,INCOMING_PREV,'2027-06-15',editedNote,yEdit,undoEdit,malformedEdit,declineEdit]
+  const privateValues=[secretA,secretNew,linkA,linkNew,INITIAL,A_EDIT,B_EDIT,OFFLINE,CLOUD,A_LOAD,A_KEEP,B_STALE,AFTER_UNLINK,STALE_TAB,QUOTA_CLOUD,INCOMING_PREV,'2027-06-15',editedNote,yEdit,undoEdit,malformedEdit,declineEdit,inflightEdit,inflight409Edit]
   for(const request of mock.requests) for(const value of [...sensitive,...privateValues]) expect(request.url+'\n'+request.raw).not.toContain(value)
   assert.deepEqual(errors,[])
 }finally{

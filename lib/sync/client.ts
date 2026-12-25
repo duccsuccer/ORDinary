@@ -10,7 +10,7 @@ const DEBOUNCE = 1500
 const FETCH_TIMEOUT = 15000
 type Meta = { secret: string; revision: number; pending: boolean; recovery?: boolean }
 type Props = { ready: boolean; blocked: boolean; plan: PlanState; apply: (plan: PlanState, commitMetadata: () => boolean) => boolean }
-type Setters = { enabled: (v: boolean) => void; secret: (v: string | null) => void; revision: (v: number) => void; busy: (v: boolean) => void; status: (v: string) => void; conflict: (v: boolean) => void; broken: (v: boolean) => void }
+type Setters = { enabled: (v: boolean) => void; secret: (v: string | null) => void; revision: (v: number) => void; busy: (v: boolean) => void; status: (v: string) => void; conflict: (v: boolean) => void; broken: (v: boolean) => void; paused: (v: boolean) => void }
 type Reply = { status: number; data: unknown }
 
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null
@@ -62,7 +62,7 @@ function createSync(set: Setters, initialPlan: PlanState) {
     paused = true
     halt()
     showConflict(null)
-    if (started) set.status(message)
+    if (started) { set.paused(true); set.status(message) }
   }
 
   // Compare-and-swap on metadata prevents stale tabs from resurrecting secrets or clearing others' dirty flags.
@@ -433,7 +433,7 @@ function createSync(set: Setters, initialPlan: PlanState) {
       if (started || typeof window === 'undefined') return
       started = true
       const stored = readStored()
-      if (stored.bad) { paused = true; set.broken(true); set.status('Saved sync settings are unreadable. Sync is paused; the stored key was left untouched.') }
+      if (stored.bad) { paused = true; set.broken(true); set.paused(true); set.status('Saved sync settings are unreadable. Sync is paused; the stored key was left untouched.') }
       else {
         applyMeta(stored.meta)
         if (stored.meta?.recovery) showConflict(-1)
@@ -478,12 +478,14 @@ function createSync(set: Setters, initialPlan: PlanState) {
       const ok = removeStored()
       if (!ok) {
         paused = true
+        set.paused(true)
         set.status('Could not remove saved sync settings from this browser. Sync is paused here; retry unlink or clear site data.')
         return false
       }
       applyMeta(null)
       paused = false
       set.broken(false)
+      set.paused(false)
       deleted = false; incoming = null; initialFor = null; seenJson = null; cloudJson = null
       showConflict(null)
       set.status(had ? 'Sync unlinked on this device. Local plan kept.' : '')
@@ -583,7 +585,7 @@ function createSync(set: Setters, initialPlan: PlanState) {
       if (json === seenJson) return
       seenJson = json
       if (cloudJson !== null && json === cloudJson) {
-        if (meta.pending && conflictRev === null) saveMeta(meta, { ...meta, pending: false })
+        if (meta.pending && conflictRev === null && active === null) saveMeta(meta, { ...meta, pending: false })
         if (!meta.pending) clearTimer()
         return
       }
@@ -599,8 +601,8 @@ export function useSync(props: Props) {
   const { ready, blocked, plan } = props
   const [enabled, setEnabled] = useState(false), [secret, setSecret] = useState<string | null>(null)
   const [revision, setRevision] = useState(0), [busy, setBusy] = useState(false)
-  const [status, setStatus] = useState(''), [conflict, setConflict] = useState(false), [broken, setBroken] = useState(false)
-  const [ctl] = useState(() => createSync({ enabled: setEnabled, secret: setSecret, revision: setRevision, busy: setBusy, status: setStatus, conflict: setConflict, broken: setBroken }, plan))
+  const [status, setStatus] = useState(''), [conflict, setConflict] = useState(false), [broken, setBroken] = useState(false), [paused, setPaused] = useState(false)
+  const [ctl] = useState(() => createSync({ enabled: setEnabled, secret: setSecret, revision: setRevision, busy: setBusy, status: setStatus, conflict: setConflict, broken: setBroken, paused: setPaused }, plan))
 
   useEffect(() => { ctl.update(props) })
   useEffect(() => { ctl.start(); return () => ctl.stop() }, [ctl])
@@ -609,7 +611,7 @@ export function useSync(props: Props) {
   const origin = typeof window === 'undefined' ? '' : window.location.origin
   const publishedLink = revision > 0 && secret && origin ? `${origin}/plan#sync=${secret}` : ''
   return {
-    enabled, linked: secret !== null, broken, busy, status, conflict,
+    enabled, linked: secret !== null, broken, paused, busy, status, conflict,
     link: publishedLink,
     enable: ctl.enable, unlink: ctl.unlink, rotate: ctl.rotate, loadCloud: ctl.loadCloud, keepLocal: ctl.keepLocal, saved: ctl.saved, markRecovery: ctl.markRecovery, baseline: ctl.baseline,
   }
