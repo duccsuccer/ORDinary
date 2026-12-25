@@ -1091,6 +1091,7 @@ export default function Workspace() {
                     <SyncPanel
                       linked={sync.linked}
                       busy={sync.busy}
+                      conflict={sync.conflict}
                       link={sync.enabled ? sync.link : ''}
                       copyText={copyText}
                       onEnable={() => { sync.enable() }}

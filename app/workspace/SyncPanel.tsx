@@ -8,6 +8,7 @@ import styles from './Workspace.module.css'
 type SyncPanelProps = {
   linked: boolean
   busy: boolean
+  conflict: boolean
   link: string
   copyText: (text: string) => Promise<boolean>
   onEnable: () => void
@@ -15,7 +16,7 @@ type SyncPanelProps = {
   onRotate: () => void
 }
 
-export default function SyncPanel({ linked, busy, link, copyText, onEnable, onUnlink, onRotate }: SyncPanelProps) {
+export default function SyncPanel({ linked, busy, conflict, link, copyText, onEnable, onUnlink, onRotate }: SyncPanelProps) {
   const [showLink, setShowLink] = useState(false)
   const [copyMessage, setCopyMessage] = useState('')
 
@@ -94,7 +95,7 @@ export default function SyncPanel({ linked, busy, link, copyText, onEnable, onUn
           )}
           <div className={styles.btnRow}>
             {link && (
-              <button type="button" className={styles.btn} onClick={handleRotate} disabled={busy}>
+              <button type="button" className={styles.btn} onClick={handleRotate} disabled={busy || conflict}>
                 <RotateCcw size={16} aria-hidden="true" />
                 Rotate sync link
               </button>

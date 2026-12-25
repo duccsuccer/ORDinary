@@ -451,11 +451,15 @@ function createSync(set: Setters, initialPlan: PlanState) {
       })
     },
     loadCloud() {
-      if (meta && !paused && serverOn && props.ready) run('task', (g, signal) => pullOnce(true, g, signal))
+      if (!meta || paused) return
+      if (!serverOn || !props.ready) { set.status('Could not reach sync right now. Try again shortly.'); return }
+      run('task', (g, signal) => pullOnce(true, g, signal))
     },
     keepLocal() {
       const m = meta
-      if (conflictRev === null || !m || paused || !serverOn || !props.ready || props.blocked) return
+      if (!started || paused || conflictRev === null || !m) return
+      if (props.blocked) { set.status('Finish editing before keeping local changes.'); return }
+      if (!serverOn || !props.ready) { set.status('Could not reach sync right now. Try again shortly.'); return }
       run('task', async (g, signal) => {
         let rev = conflictRev
         if (rev === null || rev < 0) {

@@ -71,10 +71,18 @@ async function conflict(page,cloud,local,load,expectedCloud){
   const revision=(mock.rows.get(id)?.revision??0)+1
   mock.rows.set(id,{...cloud,revision,updated_at:new Date(Date.UTC(2026,11,23,3,0,revision)).toISOString()})
   await edit(page,local); const alert=page.getByRole('alert',{name:'Sync conflict'}); await expect(alert).toBeVisible()
+  await share(page); await expect(button(page,'Rotate sync link')).toBeDisabled()
+  if(!load){
+    await button(page,'Edit answers').click(); await expect(button(page,'Back to my plan')).toBeVisible()
+    await button(page,"Keep this device's plan").click()
+    await expect(page.getByText('Finish editing before keeping local changes.')).toBeVisible(); await expect(alert).toBeVisible()
+    await button(page,'Back to my plan').click(); await expect(page.getByText('Your university plan',{exact:true})).toBeVisible()
+  }
   let resolved
   if(load){ await button(page,'Load newer cloud plan').click(); resolved=expectedCloud }
   else{ await button(page,"Keep this device's plan").click(); resolved=local }
-  await expect(alert).toBeHidden(); await expect(note(page)).toHaveValue(resolved)
+  await expect(alert).toBeHidden(); await button(page,'Progress').click(); await expect(note(page)).toHaveValue(resolved)
+  await share(page); await expect(button(page,'Rotate sync link')).toBeEnabled()
   if(!load){ await expect.poll(rev).toBeGreaterThan(revision); await expect.poll(()=>mock.rows.get(id)?.ciphertext).not.toBe(cloud.ciphertext) }
 }
 try{
