@@ -342,6 +342,22 @@ try{
   await expect(button(pageT,'Unlink this device')).toBeVisible(); await expect(button(pageT,'Sync across devices')).toHaveCount(0)
   await button(pageT,'Unlink this device').click(); await expect.poll(()=>syncStore(pageT)).toBeNull(); await expect(button(pageT,'Sync across devices')).toBeVisible()
   expect(await plan(pageT)).toContain(QUOTA_CLOUD); await button(pageT,'Progress').click(); await expect(note(pageT)).toHaveValue(QUOTA_CLOUD+' k2')
+  // A link received during editing stays pending, then confirms and connects after editing ends.
+  const contextU=await browser.newContext({viewport:{width:1280,height:900},timezoneId:'Asia/Singapore',reducedMotion:'reduce'})
+  await contextU.route('**/api/sync/*',route=>mock.handle(route,'U'))
+  const pageU=await contextU.newPage(); pageU.setDefaultTimeout(8000); await pageU.clock.setFixedTime(NOW); pageU.on('pageerror',error=>errors.push(error.message))
+  let dialogsU=0; pageU.on('dialog',dialog=>{ dialogsU++; void dialog.accept() })
+  await pageU.goto(BASE+'/plan'); await pageU.locator('#qualification').waitFor(); await button(pageU,'Continue').click(); await button(pageU,'See my plan').click()
+  await expect(pageU.getByText('Your university plan',{exact:true})).toBeVisible()
+  let pullsU=0
+  await pageU.route('**/api/sync/pull',async route=>{ if(++pullsU===1) await new Promise(resolve=>setTimeout(resolve,800)); await mock.handle(route,'U') })
+  await pageU.goto('about:blank'); await pageU.goto(linkNew); await expect(pageU.getByText('Checking sync link...')).toBeVisible()
+  await button(pageU,'Edit answers').click(); await expect(pageU.getByText('Finish editing before opening the sync link.')).toBeVisible()
+  await expect.poll(()=>pageU.evaluate(()=>location.hash)).toBe(''); expect(await syncStore(pageU)).toBeNull(); expect(dialogsU).toBe(0)
+  await button(pageU,'Back to my plan').click(); await expect.poll(()=>dialogsU).toBe(1)
+  await expect(pageU.getByText('Your university plan',{exact:true})).toBeVisible(); await expect.poll(()=>plan(pageU)).toContain(QUOTA_CLOUD)
+  await expect.poll(()=>syncStore(pageU)).toContain(secretNew); await share(pageU); await expect(button(pageU,'Rotate sync link')).toBeVisible()
+  await pageU.unroute('**/api/sync/pull')
   // A transient status failure keeps an incoming link pending until focus retries availability.
   const contextS=await browser.newContext({viewport:{width:1280,height:900},timezoneId:'Asia/Singapore',reducedMotion:'reduce'})
   let statusHits=0
@@ -354,6 +370,28 @@ try{
   await expect.poll(()=>plan(pageS)).toContain(QUOTA_CLOUD); await expect.poll(()=>syncStore(pageS)).toContain(secretNew)
   await expect(pageS.getByText('Your university plan',{exact:true})).toBeVisible(); await share(pageS)
   await expect(button(pageS,'Rotate sync link')).toBeVisible(); await expect(button(pageS,'Unlink this device')).toBeVisible()
+  // A transient incoming-pull failure retains the link and retries on focus.
+  const contextV=await browser.newContext({viewport:{width:1280,height:900},timezoneId:'Asia/Singapore',reducedMotion:'reduce'})
+  let pullHits=0
+  await contextV.route('**/api/sync/*',route=>new URL(route.request().url()).pathname.endsWith('/pull')&&++pullHits===1
+    ? route.fulfill({status:503,contentType:'application/json',body:'{"error":"unavailable"}'}) : mock.handle(route,'V'))
+  const pageV=await contextV.newPage(); pageV.setDefaultTimeout(8000); await pageV.clock.setFixedTime(NOW); pageV.on('pageerror',error=>errors.push(error.message)); pageV.on('dialog',dialog=>void dialog.accept())
+  await pageV.goto(linkNew); await expect.poll(()=>pageV.evaluate(()=>location.hash)).toBe(''); await expect.poll(()=>pullHits).toBeGreaterThan(0)
+  await expect(pageV.getByText('Could not reach sync right now. Try again shortly.')).toBeVisible()
+  await expect(pageV.getByText(/no readable cloud plan|No cloud plan exists/i)).toHaveCount(0)
+  expect(await syncStore(pageV)).toBeNull(); expect(await plan(pageV)).not.toContain(QUOTA_CLOUD)
+  await focus(pageV); await expect.poll(()=>mock.requests.some(request=>request.label==='V'&&request.endpoint==='pull')).toBe(true)
+  await expect.poll(()=>plan(pageV)).toContain(QUOTA_CLOUD); await expect.poll(()=>syncStore(pageV)).toContain(secretNew)
+  await expect(pageV.getByText('Your university plan',{exact:true})).toBeVisible(); await contextV.unroute('**/api/sync/*')
+  // A #ord landing edit is marked pending and pushed instead of being swallowed as baseline.
+  const pageO=await openAt(linkNew,'O'); await expect(pageO.getByText('Your university plan',{exact:true})).toBeVisible(); await expect.poll(()=>syncStore(pageO)).toContain(secretNew)
+  await pageO.goto('about:blank'); await pageO.goto(BASE+'/plan#ord=2027-06-15'); await expect(pageO.locator('#ord')).toHaveValue('2027-06-15')
+  const ordRev=await rev(), ordPushes=mock.requests.filter(request=>request.label==='O'&&request.endpoint==='push').length
+  await button(pageO,'Continue').click(); await button(pageO,'Save and view plan').click()
+  await expect.poll(()=>mock.requests.filter(request=>request.label==='O'&&request.endpoint==='push').length).toBeGreaterThan(ordPushes)
+  await expect.poll(()=>mock.rows.get(id).revision).toBeGreaterThan(ordRev)
+  expect(await plan(pageO)).toContain('2027-06-15')
+  await expect(pageO.getByText(/Local saving failed|Another tab changed the plan|Local saving is paused/i)).toHaveCount(0)
   // Recovery Keep local establishes the pushed plan as baseline so the next edit uploads.
   const pageR=await openAt(linkNew,'R'); await expect(pageR.getByText('Your university plan',{exact:true})).toBeVisible(); await expect.poll(()=>syncStore(pageR)).toContain(secretNew)
   const metaR=JSON.parse(await syncStore(pageR))
@@ -382,7 +420,7 @@ try{
     expect(Number.isInteger(push.body.expected_revision)&&push.body.ciphertext.length>0&&push.body.iv.length>0).toBe(true)
   }
   expect(new Set(pushes.map(push=>push.body.iv)).size).toBe(pushes.length)
-  const privateValues=[secretA,secretNew,linkA,linkNew,INITIAL,A_EDIT,B_EDIT,OFFLINE,CLOUD,A_LOAD,A_KEEP,B_STALE,AFTER_UNLINK,STALE_TAB,QUOTA_CLOUD,INCOMING_PREV]
+  const privateValues=[secretA,secretNew,linkA,linkNew,INITIAL,A_EDIT,B_EDIT,OFFLINE,CLOUD,A_LOAD,A_KEEP,B_STALE,AFTER_UNLINK,STALE_TAB,QUOTA_CLOUD,INCOMING_PREV,'2027-06-15']
   for(const request of mock.requests) for(const value of privateValues) expect(request.url+'\n'+request.raw).not.toContain(value)
   assert.deepEqual(errors,[])
 }finally{

@@ -47,7 +47,7 @@ function createSync(set: Setters, initialPlan: PlanState) {
   let opCtrl: AbortController | null = null, statusCtrl: AbortController | null = null
   let meta: Meta | null = null, deleted = false, conflictRev: number | null = null
   let paused = false, serverOn = false, statusDone = false, statusFailed = false, retryQueued = false, recoveryCheckQueued = false, wasBlocked = false
-  let incoming: string | null = null, initialFor: string | null = null, seenJson: string | null = null, cloudJson: string | null = null
+  let incoming: string | null = null, incomingRetry = true, initialFor: string | null = null, seenJson: string | null = null, cloudJson: string | null = null
   const cryptoOk = typeof crypto !== 'undefined' && Boolean(crypto.subtle)
 
   const alive = (g: number, secret?: string) => started && !paused && g === gen && (secret === undefined || meta?.secret === secret)
@@ -268,24 +268,28 @@ function createSync(set: Setters, initialPlan: PlanState) {
         if (!alive(g)) return
         const res = await call('/api/sync/pull', { sync_id }, signal)
         if (!alive(g)) return
-        if (res.status === 404) { set.status('No cloud plan exists for that sync link. Nothing was changed.'); return }
+        if (res.status === 0 || res.status === 429 || res.status >= 500) { incomingRetry = false; set.status('Could not reach sync right now. Try again shortly.'); return }
+        if (res.status === 404) { incoming = null; set.status('No cloud plan exists for that sync link. Nothing was changed.'); return }
         const row = res.status >= 200 && res.status < 300 ? asRow(res.data) : null
-        if (!row || row.schema_version !== SCHEMA_VERSION) { set.status('That sync link has no readable cloud plan. Nothing was changed.'); return }
+        if (!row || row.schema_version !== SCHEMA_VERSION) { incoming = null; set.status('That sync link has no readable cloud plan. Nothing was changed.'); return }
+        if (props.blocked) { set.status('Finish editing before opening the sync link.'); return }
         const plain = await decrypt(key, row)
         if (!alive(g)) return
         const nextPlan = parsePlan(JSON.parse(plain))
         if (!alive(g)) return
+        if (props.blocked) { set.status('Finish editing before opening the sync link.'); return }
         // Prompt only for a new secret (same-link openings are handled in tick), after decrypt + validation.
         let yes = false
         try {
           yes = window.confirm('Open this private sync link? Anyone with the link can read and edit your future changes, so open only trusted links. Replace any local plan on this device with the cloud plan?')
         } catch { yes = false }
-        if (!yes || !alive(g)) { if (alive(g)) set.status('Sync link not opened. Current plan unchanged.'); return }
+        if (!yes || !alive(g)) { if (alive(g)) { incoming = null; set.status('Sync link not opened. Current plan unchanged.') } return }
         if (applyLocal(nextPlan, meta, { secret, revision: row.revision, pending: false }, g)) {
+          incoming = null
           set.secret(secret)
           set.status('Sync link connected. Cloud plan loaded.')
         }
-      } catch { if (alive(g)) set.status('That sync link could not be verified or decrypted. Nothing was changed.') }
+      } catch { if (alive(g)) { incoming = null; set.status('That sync link could not be verified or decrypted. Nothing was changed.') } }
     })
   }
 
@@ -293,6 +297,7 @@ function createSync(set: Setters, initialPlan: PlanState) {
     if (!started || paused || !props.ready) return
     const unblocked = wasBlocked && !props.blocked
     wasBlocked = props.blocked
+    if (unblocked) incomingRetry = true
     if (recoveryCheckQueued && statusDone) {
       recoveryCheckQueued = false
       if (serverOn && meta?.recovery && conflictRev === -1 && !props.blocked && !deleted && active === null) {
@@ -305,15 +310,14 @@ function createSync(set: Setters, initialPlan: PlanState) {
       if (statusFailed) { set.status('Could not check sync availability. Will retry on focus or when online.'); return }
       if (serverOn && !props.blocked) {
         if (meta?.secret === incoming) { incoming = null; initialFor = null } // Same link: run normal pull/push below.
-        else { if (startIncoming()) incoming = null; return }
+        else if (incomingRetry) { if (startIncoming()) return }
       }
       if (incoming) return
     }
     if (!serverOn || !meta || deleted || meta.recovery) return
     if (initialFor !== meta.secret) {
-      initialFor = meta.secret
-      if (meta.pending) schedulePush(0)
-      else if (!props.blocked && conflictRev === null) run('pull', pullTask)
+      if (meta.pending) { initialFor = meta.secret; schedulePush(0) }
+      else if (!props.blocked && conflictRev === null) { initialFor = meta.secret; run('pull', pullTask) }
       return
     }
     if (retryQueued && active === null && !props.blocked && conflictRev === null && meta.pending) { retryQueued = false; schedulePush(0); return }
@@ -347,7 +351,7 @@ function createSync(set: Setters, initialPlan: PlanState) {
     if (!secret || params.getAll('sync').length !== 1 || !validSecret(secret)) { set.status('That sync link is malformed or mixes parameters. Nothing was changed.'); return }
     if (!cryptoOk) { set.status('Encrypted sync is unavailable here (Web Crypto missing), so this sync link was not opened.'); return }
     if (paused) return // corrupt storage still scrubs, never links
-    incoming = secret
+    incoming = secret; incomingRetry = true
     set.status('Checking sync link...')
     tick()
   }
@@ -368,6 +372,10 @@ function createSync(set: Setters, initialPlan: PlanState) {
       if (wantPull && meta?.recovery && conflictRev === -1) recoveryCheckQueued = true
       if (meta?.pending && conflictRev === null) retryQueued = true
       void fetchStatus()
+      return
+    }
+    if (incoming) {
+      if (serverOn && props.ready && !props.blocked) { incomingRetry = true; tick() }
       return
     }
     if (wantPull && meta?.recovery && conflictRev === -1 && !props.blocked && !deleted && active === null && serverOn && props.ready) {
@@ -525,6 +533,10 @@ function createSync(set: Setters, initialPlan: PlanState) {
         await pushOnce(g, signal, rev)
       })
     },
+    baseline(json: string) {
+      if (!started) return
+      seenJson = json
+    },
     markRecovery(): boolean {
       if (!meta) return true // Only already-linked devices, never local-only or fresh links.
       if (!started || paused) return false
@@ -569,6 +581,6 @@ export function useSync(props: Props) {
   return {
     enabled, linked: secret !== null, broken, busy, status, conflict,
     link: publishedLink,
-    enable: ctl.enable, unlink: ctl.unlink, rotate: ctl.rotate, loadCloud: ctl.loadCloud, keepLocal: ctl.keepLocal, saved: ctl.saved, markRecovery: ctl.markRecovery,
+    enable: ctl.enable, unlink: ctl.unlink, rotate: ctl.rotate, loadCloud: ctl.loadCloud, keepLocal: ctl.keepLocal, saved: ctl.saved, markRecovery: ctl.markRecovery, baseline: ctl.baseline,
   }
 }

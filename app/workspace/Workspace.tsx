@@ -183,6 +183,7 @@ export default function Workspace() {
   })
   const saved = sync.saved
   const markSyncRecovery = sync.markRecovery
+  const markSyncBaseline = sync.baseline
   const savedRef = useRef(saved)
   const syncConfigured = sync.enabled || sync.linked || sync.broken
   useEffect(() => {
@@ -273,6 +274,7 @@ export default function Workspace() {
         }
       }
 
+      markSyncBaseline(JSON.stringify(nextPlan))
       const hash = window.location.hash
       if (hash) {
         const params = new URLSearchParams(hash.replace(/^#/, ''))
@@ -332,7 +334,7 @@ export default function Workspace() {
       if (warnings.length > 0) setNotice(warnings.join(' '))
       setHydrated(true)
     })
-  }, [today, markSyncRecovery])
+  }, [today, markSyncRecovery, markSyncBaseline])
 
   useEffect(() => {
     if (!hydrated || editing || !datesInRange(plan.answers) || lastSaved.current === undefined) return
