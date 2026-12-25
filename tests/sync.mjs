@@ -577,6 +577,16 @@ try{
   await pageH.unroute('**/api/sync/push')
   const revBeforeKeepH=await rev(); await button(pageH,"Keep this device's plan").click(); await expect(conflictH).toBeHidden()
   await expect.poll(()=>mock.rows.get(id).revision).toBeGreaterThan(revBeforeKeepH); await expect(note(pageH)).toHaveValue(baselineNoteH)
+  // Paused sync disables Rotate while Unlink remains available.
+  const pageE=await openAt(linkNew,'E'); await expect(pageE.getByText('Your university plan',{exact:true})).toBeVisible(); await expect.poll(()=>syncStore(pageE)).toContain(secretNew)
+  await button(pageE,'Progress').click(); await expect(note(pageE)).toBeVisible()
+  const pausedEdit=QUOTA_CLOUD+' [paused rotate]'
+  await failWrites(pageE,'ordinary.sync.v1'); await note(pageE).fill(pausedEdit); await expect.poll(()=>plan(pageE)).toContain(pausedEdit)
+  await expect(pageE.getByText('Could not save sync settings locally. Sync paused to protect your data.')).toBeVisible()
+  await share(pageE); await expect(button(pageE,'Rotate sync link')).toBeVisible(); await expect(button(pageE,'Rotate sync link')).toBeDisabled()
+  await expect(button(pageE,'Unlink this device')).toBeEnabled(); await button(pageE,'Unlink this device').click()
+  await expect.poll(()=>syncStore(pageE)).toBeNull(); await expect(button(pageE,'Sync across devices')).toBeVisible()
+  expect(await plan(pageE)).toContain(pausedEdit); await button(pageE,'Progress').click(); await expect(note(pageE)).toHaveValue(pausedEdit)
   // Recovery Keep local establishes the pushed plan as baseline so the next edit uploads.
   const pageR=await openAt(linkNew,'R'); await expect(pageR.getByText('Your university plan',{exact:true})).toBeVisible(); await expect.poll(()=>syncStore(pageR)).toContain(secretNew)
   const metaR=JSON.parse(await syncStore(pageR))
@@ -605,7 +615,7 @@ try{
     expect(Number.isInteger(push.body.expected_revision)&&push.body.ciphertext.length>0&&push.body.iv.length>0).toBe(true)
   }
   expect(new Set(pushes.map(push=>push.body.iv)).size).toBe(pushes.length)
-  const privateValues=[secretA,secretNew,linkA,linkNew,INITIAL,A_EDIT,B_EDIT,OFFLINE,CLOUD,A_LOAD,A_KEEP,B_STALE,AFTER_UNLINK,STALE_TAB,QUOTA_CLOUD,INCOMING_PREV,'2027-06-15',editedNote,yEdit,undoEdit,malformedEdit,declineEdit,inflightEdit,inflight409Edit]
+  const privateValues=[secretA,secretNew,linkA,linkNew,INITIAL,A_EDIT,B_EDIT,OFFLINE,CLOUD,A_LOAD,A_KEEP,B_STALE,AFTER_UNLINK,STALE_TAB,QUOTA_CLOUD,INCOMING_PREV,'2027-06-15',editedNote,yEdit,undoEdit,malformedEdit,declineEdit,inflightEdit,inflight409Edit,pausedEdit]
   for(const request of mock.requests) for(const value of [...sensitive,...privateValues]) expect(request.url+'\n'+request.raw).not.toContain(value)
   assert.deepEqual(errors,[])
 }finally{

@@ -96,7 +96,7 @@ export default function SyncPanel({ linked, busy, paused, conflict, link, copyTe
           )}
           <div className={styles.btnRow}>
             {link && (
-              <button type="button" className={styles.btn} onClick={handleRotate} disabled={busy || conflict}>
+              <button type="button" className={styles.btn} onClick={handleRotate} disabled={busy || conflict || paused}>
                 <RotateCcw size={16} aria-hidden="true" />
                 Rotate sync link
               </button>
