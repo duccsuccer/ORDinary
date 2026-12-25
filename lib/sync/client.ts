@@ -191,7 +191,7 @@ function createSync(set: Setters, initialPlan: PlanState) {
       const row = pulled.status >= 200 && pulled.status < 300 ? asRow(pulled.data) : null
       const rev = row ? row.revision : -1
       showConflict(rev)
-      set.status(rev >= 0 ? `Conflict (409): cloud revision ${rev}. Choose Load cloud or Keep local.` : 'Conflict (409) with cloud. Choose Load cloud or Keep local.')
+      set.status('') // The choice panel carries the message without a duplicate banner.
       return
     }
     const rev = isRec(res.data) ? revOf(res.data.revision) : null
@@ -247,7 +247,6 @@ function createSync(set: Setters, initialPlan: PlanState) {
   function startIncoming(): boolean {
     const secret = incoming
     if (!secret || paused) return false
-    if (meta?.secret === secret) { set.status('Already linked to this sync link.'); return true }
     return run('task', async (g, signal) => {
       try {
         const { sync_id, key } = await deriveKeys(secret)
@@ -280,8 +279,11 @@ function createSync(set: Setters, initialPlan: PlanState) {
     wasBlocked = props.blocked
     if (incoming) {
       if (statusDone && !serverOn) { incoming = null; set.status('Sync is not enabled on this server.'); return }
-      if (serverOn && !props.blocked && startIncoming()) incoming = null
-      return
+      if (serverOn && !props.blocked) {
+        if (meta?.secret === incoming) { incoming = null; initialFor = null } // Same link: run normal pull/push below.
+        else { if (startIncoming()) incoming = null; return }
+      }
+      if (incoming) return
     }
     if (!serverOn || !meta || deleted) return
     if (initialFor !== meta.secret) {
@@ -290,7 +292,7 @@ function createSync(set: Setters, initialPlan: PlanState) {
       else if (!props.blocked && conflictRev === null) run('pull', pullTask)
       return
     }
-    if (retryQueued && !props.blocked && conflictRev === null && meta.pending) { retryQueued = false; schedulePush(0); return }
+    if (retryQueued && active === null && !props.blocked && conflictRev === null && meta.pending) { retryQueued = false; schedulePush(0); return }
     if (unblocked && meta.pending && conflictRev === null && !props.blocked) schedulePush(DEBOUNCE)
   }
 
@@ -305,7 +307,7 @@ function createSync(set: Setters, initialPlan: PlanState) {
     serverOn = res.status >= 200 && res.status < 300 && isRec(res.data) && res.data.enabled === true
     set.enabled(serverOn)
     if (!serverOn) statusFailed = !(isRec(res.data) && res.data.enabled === false)
-    if (statusFailed) set.status('Could not verify sync availability. Will retry when focused or online.')
+    if (statusFailed && meta) set.status('Could not check sync availability. Will retry on your next edit or when online.')
     tick()
   }
 
@@ -327,7 +329,7 @@ function createSync(set: Setters, initialPlan: PlanState) {
 
   function retryPull(wantPull: boolean) {
     if (!started || paused) return
-    if (statusFailed || !statusDone) { void fetchStatus(); return }
+    if (statusFailed || !statusDone) { if (meta?.pending && conflictRev === null) retryQueued = true; void fetchStatus(); return }
     if (!serverOn || !props.ready || props.blocked || incoming || !meta || deleted || conflictRev !== null) return
     if (active !== null) { if (meta.pending) retryQueued = true; return }
     if (meta.pending) schedulePush(0)
@@ -339,6 +341,7 @@ function createSync(set: Setters, initialPlan: PlanState) {
     if (!started || (e.key !== KEY && e.key !== null)) return
     if (e.storageArea && e.storageArea !== window.localStorage) return
     pauseSync('Sync settings changed or were cleared in another tab. Reload this page before syncing again.')
+    applyMeta(null) // Clear only this tab's view; leave shared storage untouched.
   }
 
   return {
@@ -354,7 +357,7 @@ function createSync(set: Setters, initialPlan: PlanState) {
       window.addEventListener('online', onOnline)
       window.addEventListener('storage', onStorage)
       handleHash()
-      if (!cryptoOk) { set.enabled(false); set.status('Encrypted sync needs Web Crypto (HTTPS), which is unavailable here.') }
+      if (!cryptoOk) { set.enabled(false); if (meta) set.status('Encrypted sync is unavailable in this browser context (Web Crypto missing).') }
       else if (!paused) void fetchStatus()
     },
     stop() {
@@ -404,7 +407,7 @@ function createSync(set: Setters, initialPlan: PlanState) {
         if (!remoteRow) { set.status('Could not verify current cloud copy. Rotation cancelled; old link unchanged.'); return }
         if (remoteRow.revision !== m.revision || remoteRow.schema_version !== SCHEMA_VERSION) {
           showConflict(remoteRow.revision)
-          set.status(`Conflict (409): cloud revision ${remoteRow.revision} differs. Choose Load cloud or Keep local before rotating.`)
+          set.status('')
           return
         }
         const nextSecret = newSecret(), json = JSON.stringify(props.plan)
@@ -468,6 +471,7 @@ function createSync(set: Setters, initialPlan: PlanState) {
         return
       }
       if (!saveMeta(meta, { ...meta, pending: true })) return
+      if (statusFailed) { if (conflictRev === null) retryQueued = true; void fetchStatus(); return }
       if (conflictRev !== null || !serverOn || !props.ready || props.blocked) return
       schedulePush(DEBOUNCE)
     },
