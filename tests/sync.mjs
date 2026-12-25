@@ -38,7 +38,7 @@ function createMock(){
   }
   return {rows,offline,requests,handle}
 }
-const mock=createMock(), errors=[]
+const mock=createMock(), errors=[], sensitive=[]
 let id=''
 const browser=await launchBrowser()
 const button=(page,name)=>page.getByRole('button',{name,exact:true})
@@ -112,7 +112,7 @@ try{
   const syncInput=pageA.locator('#sync-url'), qr=pageA.locator('svg[aria-label="Private sync QR code"]')
   await expect(syncInput).toBeVisible()
   const linkA=await syncInput.inputValue(), secretA=new URLSearchParams(new URL(linkA).hash.slice(1)).get('sync')
-  assert.ok(secretA); assert.equal(new URL(pageA.url()).hash.includes('sync='),false)
+  assert.ok(secretA); assert.equal(new URL(pageA.url()).hash.includes('sync='),false); sensitive.push(secretA,linkA)
   await expect(pageA.locator('#sync-heading')).toBeVisible(); await expect(qr).toBeVisible()
   await button(pageA,'Copy Private Sync Link').click(); await expect.poll(()=>pageA.evaluate(()=>window.__copied)).toBe(linkA)
   // Revisit hides link/QR; explicit reveal works.
@@ -172,7 +172,7 @@ try{
   if(await button(pageA,'Show Private Sync Link').isVisible()) await button(pageA,'Show Private Sync Link').click()
   await expect(syncInput).toBeVisible(); await expect.poll(()=>syncInput.inputValue()).not.toBe(linkA)
   let linkNew=await syncInput.inputValue(), secretNew=new URLSearchParams(new URL(linkNew).hash.slice(1)).get('sync')
-  assert.ok(secretNew); assert.notEqual(secretNew,secretA); await expect(pageA.locator('#sync-heading')).toBeVisible(); await expect(qr).toBeVisible()
+  assert.ok(secretNew); assert.notEqual(secretNew,secretA); sensitive.push(secretNew,linkNew); await expect(pageA.locator('#sync-heading')).toBeVisible(); await expect(qr).toBeVisible()
   await expect.poll(()=>syncStore(pageA)).not.toContain(secretA)
   expect(await syncStore(pageA)).toContain(secretNew); expect(await plan(pageA)).not.toContain(secretNew)
   // Second rotate: old row deleted elsewhere returns 409; only the new link remains active.
@@ -184,7 +184,7 @@ try{
   id=[...mock.rows.keys()][0]; assert.notEqual(id,secondOldId); await expect.poll(rev).toBe(1)
   await pageA.unroute('**/api/sync/delete')
   await expect.poll(()=>syncInput.inputValue()).not.toBe(linkNew)
-  linkNew=await syncInput.inputValue(); secretNew=new URLSearchParams(new URL(linkNew).hash.slice(1)).get('sync'); assert.ok(secretNew)
+  linkNew=await syncInput.inputValue(); secretNew=new URLSearchParams(new URL(linkNew).hash.slice(1)).get('sync'); assert.ok(secretNew); sensitive.push(secretNew,linkNew)
   await expect.poll(()=>syncStore(pageA)).toContain(secretNew); expect(await syncStore(pageA)).not.toContain(previousSecret)
   // Old device B cannot recreate the deleted row by focusing or editing.
   const newRow={...mock.rows.get(id)}, pushesB=mock.requests.filter(request=>request.label==='B'&&request.endpoint==='push').length
@@ -327,7 +327,7 @@ try{
   await expect.poll(()=>mock.rows.has(kOldId)).toBe(false); await expect.poll(()=>mock.rows.size).toBe(1)
   id=[...mock.rows.keys()][0]; await expect.poll(rev).toBe(1)
   await expect.poll(()=>syncStore(pageK1)).not.toContain(kOldSecret)
-  const kMeta=JSON.parse(await syncStore(pageK1)); secretNew=kMeta.secret; linkNew=BASE+'/plan#sync='+secretNew; assert.notEqual(secretNew,kOldSecret)
+  const kMeta=JSON.parse(await syncStore(pageK1)); secretNew=kMeta.secret; linkNew=BASE+'/plan#sync='+secretNew; assert.notEqual(secretNew,kOldSecret); sensitive.push(secretNew,linkNew)
   await expect(pageK2.getByText(/cleared in another tab/i)).toBeVisible()
   await pageK2.evaluate(raw=>localStorage.setItem('ordinary.plan.v1',raw),k2Plan); await edit(pageK2,QUOTA_CLOUD+' k2')
   const kPushes=mock.requests.filter(request=>request.endpoint==='push').length
@@ -383,6 +383,19 @@ try{
   await focus(pageV); await expect.poll(()=>mock.requests.some(request=>request.label==='V'&&request.endpoint==='pull')).toBe(true)
   await expect.poll(()=>plan(pageV)).toContain(QUOTA_CLOUD); await expect.poll(()=>syncStore(pageV)).toContain(secretNew)
   await expect(pageV.getByText('Your university plan',{exact:true})).toBeVisible(); await contextV.unroute('**/api/sync/*')
+  // Failed local plan writes keep the incoming link for a bounded retry.
+  const contextW=await browser.newContext({viewport:{width:1280,height:900},timezoneId:'Asia/Singapore',reducedMotion:'reduce'})
+  await contextW.route('**/api/sync/*',route=>mock.handle(route,'W'))
+  const pageW=await contextW.newPage(); pageW.setDefaultTimeout(8000); await pageW.clock.setFixedTime(NOW); pageW.on('pageerror',error=>errors.push(error.message))
+  let dialogsW=0; pageW.on('dialog',dialog=>{ dialogsW++; void dialog.accept() })
+  await pageW.goto(BASE+'/plan'); await expect(pageW.locator('#qualification')).toBeVisible(); await expect.poll(()=>plan(pageW)).not.toBeNull()
+  await failWrites(pageW,'ordinary.plan.v1')
+  const wPulls=()=>mock.requests.filter(request=>request.label==='W'&&request.endpoint==='pull').length
+  await pageW.evaluate(hash=>{location.hash=hash},new URL(linkNew).hash)
+  await expect(pageW.getByText('Could not save the cloud plan locally. Your plan and link were kept; try again.')).toBeVisible()
+  expect(wPulls()).toBe(1); expect(dialogsW).toBe(1); expect(await syncStore(pageW)).toBeNull()
+  await focus(pageW); await expect.poll(wPulls).toBeGreaterThan(1); await expect.poll(()=>dialogsW).toBe(2)
+  expect(wPulls()).toBe(2)
   // A #ord landing edit is marked pending and pushed instead of being swallowed as baseline.
   const pageO=await openAt(linkNew,'O'); await expect(pageO.getByText('Your university plan',{exact:true})).toBeVisible(); await expect.poll(()=>syncStore(pageO)).toContain(secretNew)
   await pageO.goto('about:blank'); await pageO.goto(BASE+'/plan#ord=2027-06-15'); await expect(pageO.locator('#ord')).toHaveValue('2027-06-15')
@@ -392,6 +405,36 @@ try{
   await expect.poll(()=>mock.rows.get(id).revision).toBeGreaterThan(ordRev)
   expect(await plan(pageO)).toContain('2027-06-15')
   await expect(pageO.getByText(/Local saving failed|Another tab changed the plan|Local saving is paused/i)).toHaveCount(0)
+  // Recovery Keep local after a suppressed conflict edit makes reverting to the old note pushable.
+  const pageX=await openAt(linkNew,'X'); await expect(pageX.getByText('Your university plan',{exact:true})).toBeVisible(); await expect.poll(()=>syncStore(pageX)).toContain(secretNew)
+  const metaX=JSON.parse(await syncStore(pageX))
+  await pageX.evaluate(meta=>localStorage.setItem('ordinary.sync.v1',JSON.stringify({...meta,pending:true,recovery:true})),metaX)
+  await pageX.reload(); await expect(pageX.getByRole('alert',{name:'Sync conflict'})).toBeVisible()
+  await button(pageX,'Progress').click(); await expect(note(pageX)).toBeVisible()
+  const baselineNote=await note(pageX).inputValue(), editedNote=baselineNote+' [conflict edit]'
+  await note(pageX).fill(editedNote); await expect(note(pageX)).toHaveValue(editedNote); await expect.poll(()=>plan(pageX)).toContain(editedNote)
+  await button(pageX,"Keep this device's plan").click(); await expect(pageX.getByRole('alert',{name:'Sync conflict'})).toBeHidden()
+  await expect.poll(()=>mock.rows.get(id).revision).toBeGreaterThan(metaX.revision)
+  const keepRevX=await rev(), pushesBeforeRevert=mock.requests.filter(request=>request.endpoint==='push').length
+  await note(pageX).fill(baselineNote); await expect(note(pageX)).toHaveValue(baselineNote)
+  await expect.poll(()=>mock.requests.filter(request=>request.endpoint==='push').length).toBeGreaterThan(pushesBeforeRevert)
+  await expect.poll(()=>mock.rows.get(id).revision).toBeGreaterThan(keepRevX); await expect.poll(()=>plan(pageX)).toContain(baselineNote)
+  // A lost push response that actually committed is adopted on retry instead of showing conflict.
+  const pageY=await openAt(linkNew,'Y'); await expect(pageY.getByText('Your university plan',{exact:true})).toBeVisible(); await expect.poll(()=>syncStore(pageY)).toContain(secretNew)
+  const yEdit=QUOTA_CLOUD+' [lost response edit]'
+  let yIntercepted=0
+  const yRoute=async route=>{
+    yIntercepted++
+    const raw=route.request().postData()||'', body=JSON.parse(raw), current=mock.rows.get(body.sync_id)
+    mock.requests.push({label:'Y',method:'POST',endpoint:'push',url:route.request().url(),raw,body,headers:route.request().headers(),status:0})
+    if(current&&current.revision===body.expected_revision) mock.rows.set(body.sync_id,{ciphertext:body.ciphertext,iv:body.iv,schema_version:body.schema_version,revision:current.revision+1,updated_at:new Date(Date.UTC(2026,11,23,5,0,0)).toISOString()})
+    await route.abort()
+  }
+  await pageY.route('**/api/sync/push',yRoute); await edit(pageY,yEdit); await expect.poll(()=>yIntercepted).toBe(1)
+  await expect(pageY.getByText(/Sync upload failed/)).toBeVisible(); const committedRow={...mock.rows.get(id)}
+  await pageY.unroute('**/api/sync/push'); await focus(pageY)
+  await expect(pageY.getByText('Synced.',{exact:true})).toBeVisible(); await expect(pageY.getByRole('alert',{name:'Sync conflict'})).toHaveCount(0)
+  await expect.poll(async()=>JSON.parse(await syncStore(pageY)).revision).toBe(committedRow.revision); expect(mock.rows.get(id)).toEqual(committedRow)
   // Recovery Keep local establishes the pushed plan as baseline so the next edit uploads.
   const pageR=await openAt(linkNew,'R'); await expect(pageR.getByText('Your university plan',{exact:true})).toBeVisible(); await expect.poll(()=>syncStore(pageR)).toContain(secretNew)
   const metaR=JSON.parse(await syncStore(pageR))
@@ -420,8 +463,8 @@ try{
     expect(Number.isInteger(push.body.expected_revision)&&push.body.ciphertext.length>0&&push.body.iv.length>0).toBe(true)
   }
   expect(new Set(pushes.map(push=>push.body.iv)).size).toBe(pushes.length)
-  const privateValues=[secretA,secretNew,linkA,linkNew,INITIAL,A_EDIT,B_EDIT,OFFLINE,CLOUD,A_LOAD,A_KEEP,B_STALE,AFTER_UNLINK,STALE_TAB,QUOTA_CLOUD,INCOMING_PREV,'2027-06-15']
-  for(const request of mock.requests) for(const value of privateValues) expect(request.url+'\n'+request.raw).not.toContain(value)
+  const privateValues=[secretA,secretNew,linkA,linkNew,INITIAL,A_EDIT,B_EDIT,OFFLINE,CLOUD,A_LOAD,A_KEEP,B_STALE,AFTER_UNLINK,STALE_TAB,QUOTA_CLOUD,INCOMING_PREV,'2027-06-15',editedNote,yEdit]
+  for(const request of mock.requests) for(const value of [...sensitive,...privateValues]) expect(request.url+'\n'+request.raw).not.toContain(value)
   assert.deepEqual(errors,[])
 }finally{
   await browser.close()

@@ -185,6 +185,30 @@ function createSync(set: Setters, initialPlan: PlanState) {
       if (!alive(g, m.secret) || !meta) return
       if (pulled.status === 404) { markDeleted(meta); return }
       const row = pulled.status >= 200 && pulled.status < 300 ? asRow(pulled.data) : null
+      const sameMeta = () => Boolean(meta && meta.secret === m.secret && meta.revision === m.revision && meta.pending)
+      if (row) {
+        let plain: string
+        try {
+          const { key } = await deriveKeys(m.secret)
+          if (!alive(g, m.secret) || !sameMeta()) return
+          plain = await decrypt(key, row)
+          if (!alive(g, m.secret) || !sameMeta()) return
+          parsePlan(JSON.parse(plain))
+        } catch {
+          if (alive(g, m.secret)) set.status('Cloud plan could not be decrypted or read. Local plan unchanged.')
+          return
+        }
+        if (!alive(g, m.secret) || !meta || !sameMeta()) return
+        if (plain === json) {
+          const pending = JSON.stringify(props.plan) !== json
+          const next: Meta = { secret: m.secret, revision: row.revision, pending }
+          if (!saveMeta(meta, next, g)) return
+          cloudJson = json; seenJson = json; showConflict(null)
+          set.status(pending ? 'New local edits are waiting to sync.' : 'Synced.')
+          if (pending && !props.blocked) schedulePush(DEBOUNCE)
+          return
+        }
+      }
       const rev = row ? row.revision : -1
       showConflict(rev)
       set.status('') // The choice panel carries the message without a duplicate banner.
@@ -198,7 +222,7 @@ function createSync(set: Setters, initialPlan: PlanState) {
     const pending = JSON.stringify(props.plan) !== json
     const next: Meta = { secret: m.secret, revision: rev, pending }
     if (!saveMeta(meta, next, g)) return
-    cloudJson = json; seenJson ??= json; showConflict(null)
+    cloudJson = json; seenJson = json; showConflict(null)
     set.status(pending ? 'New local edits are waiting to sync.' : 'Synced.')
     if (pending && !props.blocked) schedulePush(DEBOUNCE)
   }
@@ -288,7 +312,7 @@ function createSync(set: Setters, initialPlan: PlanState) {
           incoming = null
           set.secret(secret)
           set.status('Sync link connected. Cloud plan loaded.')
-        }
+        } else if (alive(g)) { incomingRetry = false }
       } catch { if (alive(g)) { incoming = null; set.status('That sync link could not be verified or decrypted. Nothing was changed.') } }
     })
   }
