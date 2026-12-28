@@ -8,7 +8,6 @@ type Props = {
   id: string
   value: string
   onChange: (value: string) => void
-  disabled?: boolean
   min?: string
   max?: string
   'aria-invalid'?: boolean
@@ -66,7 +65,7 @@ export default function DateField({value, onChange, ...attributes}: Props) {
   }
   function toggle() {
     const popup = panel.current
-    if (!popup || !input.current || attributes.disabled) return
+    if (!popup || !input.current) return
     if (popup.matches(':popover-open')) return popup.hidePopover()
     const now = singaporeToday()
     setToday(now)

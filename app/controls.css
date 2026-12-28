@@ -19,10 +19,8 @@ main select{color-scheme:inherit}
 .dateFace svg:last-child{margin-left:auto}
 .dateField:has(.datePanel:popover-open) .dateFace svg:last-child{rotate:180deg}
 .dateField:has(input[aria-invalid=true]) .dateFace{border-color:var(--danger-f)}
-.dateField:has(input:disabled) .dateFace{background:var(--wash);color:var(--muted)}
 .dateField:has(input:enabled):hover .dateFace,.dateField:focus-within .dateFace{border-color:var(--accent)}
 .dateField>input{display:block;position:absolute;inset:0;width:100%;height:100%;opacity:0;border-radius:8px;cursor:pointer;padding:0 12px;border:0;background:var(--surface)}
-.dateField>input:disabled{cursor:not-allowed}
 .dateField>input:focus-visible{opacity:1;background:var(--surface)}
 .dateField>input::-webkit-calendar-picker-indicator{display:none}
 #simulator .dateField{max-width:236px}

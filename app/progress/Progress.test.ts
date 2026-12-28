@@ -5,7 +5,6 @@ import { needsApplication, STATUSES } from './status'
 
 // The schema shares a module with the tracker. Skip its render-only imports.
 vi.mock('lucide-react', () => ({}))
-vi.mock('date-fns', () => ({}))
 
 it('restores reserved progress and route checklists while rejecting corrupt tasks', () => {
   const checklist = Object.fromEntries(qualifications.flatMap(q => schoolsFor(q).flatMap(s =>

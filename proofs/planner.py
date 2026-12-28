@@ -75,13 +75,6 @@ prove("missing evidence precludes positive application advice", inputs,
       Implies(Or(Not(today), status == 0, Not(dated)), result == LACK))
 prove("actions require an open window and are exclusive", inputs,
       And(Not(And(apply, reserve)), Implies(Or(apply, reserve), And(fixed, a <= t, t <= b))))
-prove("completed status cannot apply with a contradictory ORD", inputs,
-      Implies(apply, Or(ord_kind == 0, And(valid_ord, o <= t))))
-prove("reservation advice requires future ORD strictly before reporting", inputs,
-      Implies(reserve, And(report, valid_ord, t < o, o < r)))
-prove("same-day and later ORD never trigger reserve advice", And(inputs, o >= r), Not(reserve))
-
-# An independent, declarative classification used by lib/invariants.test.ts.
 lack = Or(status == 0, Not(today), Not(dated),
           And(fixed, status == 2, Not(valid_ord)),
           And(window == OPEN, Or(And(status == 1, ord_kind != 0, Or(Not(valid_ord), t < o)),

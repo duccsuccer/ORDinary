@@ -62,10 +62,6 @@
   .jumpButton { flex: 1 1 auto; padding: 0 8px }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .month *, .month *::before, .month *::after { transition: none !important }
-}
-
 .cell[data-selected=true] .dayNum { animation: var(--clickIn) .23s var(--ease) }
 .cell:focus-visible { position: relative; z-index: 1 }
 .chip[aria-pressed=true] { border-color: var(--accent); color: var(--accent); background: var(--tint) }

@@ -28,8 +28,6 @@ export type OverviewProps = {
 
 const SEVERITY_LABELS: Record<Severity, string> = { critical: 'Critical', important: 'Important', advisory: 'Advisory', info: 'Info' }
 
-const WINDOW_LABELS: Record<Recommendation['window'], string> = { open: 'Open', upcoming: 'Upcoming', closed: 'Closed', unknown: 'Confirm dates' }
-
 const TIMELINE_STATE_LABELS: Record<TimelineBar['state'], string> = {
   open: 'Open now',
   upcoming: 'Upcoming',
@@ -136,10 +134,8 @@ function SimGap({ item }: { item: SimulationItem }) {
 }
 
 export default function Overview({ schools, ord, status, today, fundingFirst, tracked }: OverviewProps) {
-  const schoolList = useMemo(() => (Array.isArray(schools) ? schools : []).filter((school): school is Uni => Boolean(school)), [schools])
-
   const input = useMemo(() => ({ ord, status, today }), [ord, status, today])
-  const model = useMemo(() => buildOverview(schoolList, input), [schoolList, input])
+  const model = useMemo(() => buildOverview(schools, input), [schools, input])
 
   const [pickedYear, setPickedYear] = useState<number | null>(null)
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
@@ -155,13 +151,12 @@ export default function Overview({ schools, ord, status, today, fundingFirst, tr
     null
 
   const todayYear = model.todayValid ? Number(model.today.slice(0, 4)) : null
-  const todayYearExists = todayYear !== null && model.timeline.some((entry) => entry.year === todayYear)
 
   const selectedBar = selectedKey ? (timelineYear?.bars.find((bar) => bar.key === selectedKey) ?? null) : null
   const selectedMarker = selectedKey ? (timelineYear?.milestones.find((marker) => marker.key === selectedKey) ?? null) : null
   const selectedRec = selectedBar ? (model.recommendations.find((rec) => rec.schoolId === selectedBar.schoolId) ?? null) : null
 
-  const simulation = useMemo(() => simulateOrd(schoolList, input, whatIf), [schoolList, input, whatIf])
+  const simulation = useMemo(() => simulateOrd(schools, input, whatIf), [schools, input, whatIf])
   const presets = useMemo(() => {
     if (!isValidIsoDate(ord)) return []
     const options = [ { label: '+6 months', value: shiftMonthsIso(ord, 6) }, { label: '+1 year', value: shiftMonthsIso(ord, 12) }]
@@ -196,8 +191,8 @@ export default function Overview({ schools, ord, status, today, fundingFirst, tr
   }
 
   const outstandingFor = (id: string) => needsApplication(tracked[id]?.status)
-  const outstanding = schoolList.filter(s => outstandingFor(s.id))
-  const active=outstanding.length===schoolList.length?model:buildOverview(outstanding,input)
+  const outstanding = schools.filter(s => outstandingFor(s.id))
+  const active=outstanding.length===schools.length?model:buildOverview(outstanding,input)
   const top=active.top
   function progressAdvice(id: string) {
     switch (tracked[id]?.status) {
@@ -211,7 +206,7 @@ export default function Overview({ schools, ord, status, today, fundingFirst, tr
       default: return 'Check the application portal for updates and any outstanding requirements.'
     }
   }
-  const payments=schoolList.filter(s=>tracked[s.id]?.status==='Payment pending')
+  const payments=schools.filter(s=>tracked[s.id]?.status==='Payment pending')
 
   return (
     <div className={css.overview}>
@@ -341,7 +336,7 @@ export default function Overview({ schools, ord, status, today, fundingFirst, tr
                   </button>
                 ))}
               </div>
-              <button type="button" className={css.secondaryButton} onClick={jumpToToday} disabled={!todayYearExists}>
+              <button type="button" className={css.secondaryButton} onClick={jumpToToday} disabled={todayYear === null}>
                 <CalendarDays aria-hidden="true" size={16} /> Jump to today
               </button>
             </div>
@@ -475,7 +470,7 @@ export default function Overview({ schools, ord, status, today, fundingFirst, tr
         ) : (
           <div className={css.cardGrid}>
             {model.recommendations.map((rec, index) => {
-              const school = schoolList[index]
+              const school = schools[index]
               const schoolWarnings = active.warnings.filter((warning) => warning.schoolId === rec.schoolId)
               const evidence = school ? getEvidence(school) : []
               const allFacts = school ? getAllFacts(school) : []
@@ -576,7 +571,7 @@ export default function Overview({ schools, ord, status, today, fundingFirst, tr
         )}
       </section>
 
-      <Opportunities schools={schoolList} fundingFirst={fundingFirst}/>
+      <Opportunities schools={schools} fundingFirst={fundingFirst}/>
       <section id="simulator" className={css.section} aria-labelledby="simulator-heading">
         <div className={css.sectionHead}>
           <h2 id="simulator-heading">ORD simulator</h2>

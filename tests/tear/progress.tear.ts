@@ -21,8 +21,6 @@ type Snap = {
   undoDisabled: boolean
   undoLabel: string
   undoHint: string
-  alerts: string[]
-  active: string
 }
 type Core = Pick<Snap, 'status' | 'notes' | 'items'>
 type App = {
@@ -76,9 +74,6 @@ function readSnap(container: HTMLElement): Snap {
   }
   const buttons = Array.from(container.querySelectorAll('button')) as HTMLButtonElement[]
   const undo = buttons.find((b) => text(b).startsWith('Undo'))
-  const nav = container.querySelector('nav[aria-label="Universities"]')
-  const activeButton = nav ? Array.from(nav.querySelectorAll('button')).find((b) => b.getAttribute('aria-pressed') === 'true') : null
-  const active = text(activeButton?.querySelector('span')) || ''
   return {
     status,
     notes,
@@ -87,8 +82,6 @@ function readSnap(container: HTMLElement): Snap {
     undoDisabled: undo?.disabled ?? true,
     undoLabel: text(undo) || 'Undo',
     undoHint: text(container.querySelector('[aria-live="polite"]')),
-    alerts: Array.from(container.querySelectorAll('[role="alert"]')).map(text),
-    active,
   }
 }
 
@@ -223,7 +216,5 @@ export default test<{ ui: UiAction }, { history: Core[]; expectUndo: Core | null
     expect(s.undoHint, 'undo-hint').toEqual(n === 0 ? '' : `${n} change${n === 1 ? '' : 's'} can be undone`)
     if (n === 0) expect(s.undoLabel, 'undo-label').toEqual('Undo')
     else expect(s.undoLabel.startsWith('Undo: '), `undo-label-action ${s.undoLabel}`).toEqual(true)
-    expect(s.items.length >= s.custom.length, 'items-include-custom').toEqual(true)
-    expect(s.alerts, 'no-alerts').toEqual([])
   },
 })

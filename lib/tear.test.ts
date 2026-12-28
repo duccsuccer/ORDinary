@@ -6,7 +6,7 @@ import { calendar, normalizeEvents, readShare, share } from './export'
 import { formatCount } from './format'
 import { buildMonthGrid, markWeek } from '../app/month/logic'
 import { buildWindowAxis, windowGeometry } from '../app/compare/logic'
-import { buildCalendarEvents, buildOverview, buildTimeline, buildWarnings, formatDateRange, isSafeHttpUrl, ordCountdown, recommendForSchool, simulateOrd, windowState } from '../app/overview/engine'
+import { buildOverview, buildTimeline, buildWarnings, formatDateRange, isSafeHttpUrl, ordCountdown, recommendForSchool, simulateOrd, windowState } from '../app/overview/engine'
 import type { Uni } from './types'
 
 const isoAt = (ms: number) => new Date(ms).toISOString().slice(0, 10)
@@ -247,9 +247,6 @@ propTest('overview aggregates match recommendations and exports', { maxRuns: 100
   if (expected) expect(model.nextDeadline?.schoolId).toBe(expected.schoolId)
   if (schools.length === 0) expect(model.top).toBeNull()
   else expect(model.recommendations).toContain(model.top)
-  const events = buildCalendarEvents(schools, input)
-  expect(normalizeEvents(events).length).toBe(events.length)
-  expect((calendar(events).match(/^BEGIN:VEVENT/gm) ?? []).length).toBe(events.length)
   const sim = simulateOrd(schools, input, input.ord)
   expect(sim.valid).toBe(input.ord !== '' && input.ord !== 'bad')
   if (sim.valid) {

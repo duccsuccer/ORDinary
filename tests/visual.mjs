@@ -1,8 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import {launchBrowser} from './browser.mjs'
-import {mkdir} from 'node:fs/promises'
 import assert from 'node:assert/strict'
-await mkdir('test-results',{recursive:true})
 const browser=await launchBrowser()
 try{
 const context=await browser.newContext({reducedMotion:'reduce'})
@@ -41,7 +39,6 @@ for(const path of (process.argv.length>2 ? process.argv.slice(2) : ["","plan","c
  }
  for(const mode of ['dark','light']){
   if(mode==='light')await page.getByRole('button',{name:'Dark mode'}).click()
-  await page.waitForTimeout(300)
   const {violations}=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze()
   for(const v of violations){console.log(path,mode,v.id,v.nodes.slice(0,3).map(n=>n.target));process.exitCode=1}
   if(mode==='light'){

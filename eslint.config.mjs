@@ -1,2 +1,1 @@
-import next from 'eslint-config-next/core-web-vitals'
-export default [...next]
+export { default } from 'eslint-config-next/core-web-vitals'

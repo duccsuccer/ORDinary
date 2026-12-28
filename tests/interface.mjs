@@ -2,12 +2,10 @@ import {expect} from '@playwright/test'
 import {launchBrowser} from './browser.mjs'
 import AxeBuilder from '@axe-core/playwright'
 import assert from 'node:assert/strict'
-import {mkdir} from 'node:fs/promises'
 
 const browser=await launchBrowser()
 const base=process.env.BASE_URL||'http://localhost:3131'
 const errors=[]
-await mkdir('test-results',{recursive:true})
 try{
   const context=await browser.newContext({viewport:{width:390,height:850},timezoneId:'America/Los_Angeles'})
   const page=await context.newPage()

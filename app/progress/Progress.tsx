@@ -6,14 +6,11 @@ import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { z } from 'zod';
 import { AlertCircle, CalendarDays, CheckCircle2, Circle, Download, ExternalLink, History, NotebookPen, Plus, Printer, Trash2, Undo2,
   Users } from 'lucide-react';
-import { isValid, parseISO } from 'date-fns';
 import { applicationWindow, diffDays, formatDisplayDate as formatDay, isValidIsoDate } from '../../lib/dates';
 import type { Uni } from '../../lib/types';
 import { download } from '../download';
 import { needsApplication, STATUSES } from './status';
 import styles from './Progress.module.css';
-
-export { STATUSES };
 
 z.config({ jitless: true })
 
@@ -79,8 +76,8 @@ function newId(tasks: UniProgress['custom']): string {
 }
 
 function formatTimestamp(iso: string): string {
-  const parsed = parseISO(iso);
-  return isValid(parsed) ? parsed.toLocaleString('en-SG',{timeZone:'Asia/Singapore',dateStyle:'medium',timeStyle:'short'}) : iso;
+  const parsed = new Date(iso);
+  return Number.isFinite(parsed.getTime()) ? parsed.toLocaleString('en-SG',{timeZone:'Asia/Singapore',dateStyle:'medium',timeStyle:'short'}) : iso;
 }
 
 function statusTone(status: Status): 'neutral' | 'progress' | 'positive' | 'negative' | 'appeal' {

@@ -3,9 +3,7 @@ import type { NormalizedEvent } from '../../lib/export'
 export { normalizeEvents, type NormalizedEvent } from '../../lib/export'
 
 import { addDays, isValidIsoDate as isValidIso, MONTH_NAMES, formatDisplayDate as formatDayLabel } from '../../lib/dates'
-import { safeHttpUrl } from '../../lib/export'
-export { addDays, isValidIso, MONTH_NAMES, formatDayLabel, safeHttpUrl }
-export { diffDays } from '../../lib/dates'
+export { addDays, isValidIso, MONTH_NAMES, formatDayLabel }
 
 export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const
 

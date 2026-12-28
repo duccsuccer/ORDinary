@@ -121,8 +121,6 @@ export type Simulation = {
   summary: string
 }
 
-export type OverviewModel = ReturnType<typeof buildOverview>
-
 const STATE_LABELS: Record<RecommendationState, string> = {
   APPLY_NOW: 'Apply now',
   APPLY_AND_RESERVE: 'Apply and confirm reservation',
@@ -409,7 +407,6 @@ export function buildWarnings(schools: Uni[], input: OverviewInput): Warning[] {
   const todayValid = isValidIsoDate(input.today)
   const ordValid = isValidIsoDate(input.ord)
   const nsStatus = toNsStatus(input.status)
-  const safeSchools = Array.isArray(schools) ? schools : []
 
   if (!todayValid) {
     warnings.push({
@@ -479,8 +476,7 @@ export function buildWarnings(schools: Uni[], input: OverviewInput): Warning[] {
 
   const openIds: string[] = []
 
-  for (const school of safeSchools) {
-    if (!school) continue
+  for (const school of schools) {
     const id = schoolId(school)
     const name = schoolName(school)
     const { open, close } = applicationWindow(school)
@@ -658,9 +654,6 @@ export function ordCountdown(status: string, ord: string, today: string): OrdCou
   if (!ordValid) {
     return { label: 'ORD date missing', detail: 'Add your ORD date to count down', phase: 'unknown' }
   }
-  if (!isValidIsoDate(today)) {
-    return { label: 'Date unavailable', detail: `ORD ${formatDisplayDate(ord)}`, phase: 'unknown' }
-  }
   const days = diffDays(today, ord)
   if (days === null) {
     return { label: 'Date unavailable', detail: `ORD ${formatDisplayDate(ord)}`, phase: 'unknown' }
@@ -714,8 +707,7 @@ export function buildCalendarEvents(schools: Uni[], input: OverviewInput): Calen
 
 /** Multi-year timeline with application bars clipped per calendar year. */
 export function buildTimeline(schools: Uni[], input: OverviewInput): TimelineYear[] {
-  const safeSchools = (Array.isArray(schools) ? schools : []).filter(Boolean)
-  const dates = [input.today, input.ord, ...safeSchools.flatMap(s => {
+  const dates = [input.today, input.ord, ...schools.flatMap(s => {
     const { open, close } = applicationWindow(s)
     return [open, close, s.report]
   })].filter(isValidIsoDate)
@@ -737,7 +729,7 @@ export function buildTimeline(schools: Uni[], input: OverviewInput): TimelineYea
       return offset === null ? 0 : Math.max(0, Math.min(100, (offset / days) * 100))
     }
 
-    for (const school of safeSchools) {
+    for (const school of schools) {
       const id = schoolId(school)
       const { open, close } = applicationWindow(school)
       const { report } = school
@@ -797,8 +789,7 @@ export function simulateOrd(schools: Uni[], input: OverviewInput, whatIfOrd: str
       summary: 'Enter a valid ORD date (YYYY-MM-DD) to compare a scenario.',
     }
   }
-  const safeSchools = (Array.isArray(schools) ? schools : []).filter(Boolean)
-  const items: SimulationItem[] = safeSchools.map((school) => {
+  const items: SimulationItem[] = schools.map((school) => {
     const base = recommendForSchool(school, input)
     const whatIf = recommendForSchool(school, { ...input, status: isValidIsoDate(input.today) && whatIfOrd <= input.today ? 'Completed' : 'Serving', ord: whatIfOrd })
     const report = isValidIsoDate(school.report) ? school.report : null
@@ -843,15 +834,12 @@ export function defaultTimelineYear(timeline: TimelineYear[], today: string): nu
 }
 
 export function buildOverview(schools: Uni[], input: OverviewInput) {
-  const safeSchools = (Array.isArray(schools) ? schools : []).filter(Boolean)
   const todayValid = isValidIsoDate(input.today)
-  const ordValid = isValidIsoDate(input.ord)
   const nsStatus = toNsStatus(input.status)
-  const daysToOrd = todayValid && ordValid ? diffDays(input.today, input.ord) : null
-  const recommendations = safeSchools.map((school) => recommendForSchool(school, input))
-  const warnings = buildWarnings(safeSchools, input)
-  const events = buildCalendarEvents(safeSchools, input)
-  const timeline = buildTimeline(safeSchools, input)
+  const recommendations = schools.map((school) => recommendForSchool(school, input))
+  const warnings = buildWarnings(schools, input)
+  const events = buildCalendarEvents(schools, input)
+  const timeline = buildTimeline(schools, input)
 
   const counts = Object.fromEntries(RECOMMENDATION_STATES.map((state) => [state, 0])) as Record<RecommendationState, number>
   for (const recommendation of recommendations) counts[recommendation.state] += 1
@@ -867,7 +855,7 @@ export function buildOverview(schools: Uni[], input: OverviewInput) {
   }
 
   return {
-    today: input.today, todayValid, ord: input.ord, ordValid, status: input.status, nsStatus, daysToOrd,
+    today: input.today, todayValid, nsStatus,
     ordCountdown: ordCountdown(input.status, input.ord, input.today),
     recommendations, warnings, events, timeline, top, nextDeadline, counts,
   }

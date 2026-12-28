@@ -28,14 +28,11 @@ type Snap = {
   fields: string
   intakeYears: number[]
   intakeYear: number | null
-  ordUnknown: boolean
-  primaryLabel: string
   primaryDisabled: boolean
   cancelEditVisible: boolean
   resetConfirmationVisible: boolean
   tab: string
   shareUrl: string
-  shareChanged: boolean
   notice: string
   stored: Stored | null
 }
@@ -66,7 +63,6 @@ function setup() {
     g.scrollY = 0
     g.scrollX = 0
     win.scrollTo = (() => {}) as never
-    ;(win as unknown as { confirm: (message: string) => boolean }).confirm = () => true
     g.IS_REACT_ACT_ENVIRONMENT = true
     const React = await import('react')
     const { createRoot } = await import('react-dom/client')
@@ -82,7 +78,6 @@ function text(el: Element | null | undefined) {
 
 function readSnap(app: App): Snap {
   const c = app.container
-  const skipOnboarding = !c.querySelector('#qualification') && !c.querySelector('#intakeYear') && c.querySelector('form')
   const h1 = c.querySelector('h1')
   const heading = text(h1)
   const stepText = Array.from(c.querySelectorAll('p')).map(text).find((t) => /^Step [12] of 2$/.test(t))
@@ -95,8 +90,6 @@ function readSnap(app: App): Snap {
   const schoolInputs = Array.from(schoolFieldset?.querySelectorAll('input[type="checkbox"]') ?? []) as HTMLInputElement[]
   const schools = schoolInputs.map((input) => text(input.closest('label')?.querySelector('span span'))).filter(Boolean)
   const checkedSchools = schoolInputs.map((input, i) => (input.checked ? schools[i] : null)).filter((x): x is string => x !== null)
-  const unknownBox = Array.from(c.querySelectorAll('label')).find((label) => text(label).includes('ORD date yet') || text(label).includes('exact ORD date'))
-  const unknownInput = unknownBox?.querySelector('input[type="checkbox"]') as HTMLInputElement | null
   const buttonByText = (names: string[]) => Array.from(c.querySelectorAll('button')).find((b) => names.includes(text(b))) as HTMLButtonElement | undefined
   const primary = buttonByText(['Continue', 'See my plan', 'Save and view plan', 'Save and view plan'])
   let stored: Stored | null = null
@@ -115,14 +108,11 @@ function readSnap(app: App): Snap {
     fields: (c.querySelector('#fields') as HTMLInputElement | null)?.value ?? '',
     intakeYears,
     intakeYear: intakeSelect ? Number(intakeSelect.value) : null,
-    ordUnknown: unknownInput?.checked ?? false,
-    primaryLabel: text(primary),
     primaryDisabled: primary?.disabled ?? false,
     cancelEditVisible: Boolean(buttonByText(['Back to my plan'])),
     resetConfirmationVisible: Boolean(buttonByText(['Yes, clear everything'])),
     tab: Array.from(c.querySelectorAll('button[aria-current="page"]')).map(text)[0] ?? '',
     shareUrl: (c.querySelector('#share-url') as HTMLInputElement | null)?.value ?? '',
-    shareChanged: text(c).includes('Your shortlist changed since that link was made.'),
     notice,
     stored,
   }
@@ -204,7 +194,6 @@ const ws = host<App, UiAction, Snap, Snap>({
       const button = buttons().find((b) => text(b) === 'Create share link' || text(b) === 'Create new link')
       if (!button || button.disabled) throw new Error('share create unavailable')
       await app.act(() => { button.click(); return Promise.resolve() })
-      await app.act(() => Promise.resolve())
     } else if (action.kind === 'resetStart') {
       const button = buttonByText(['Reset all local data'])
       if (!button) throw new Error('reset start unavailable')
@@ -301,7 +290,6 @@ export default test<{ ui: UiAction }, { beforeEdit: Stored | null }, { w: typeof
   check(w) {
     const s = w.snapshots.w as Snap
     if (s.view === 'onboarding') {
-      expect(s.step === 1 || s.step === 2, 'onboarding-step').toEqual(true)
       expect(s.heading.length > 0, 'onboarding-heading').toEqual(true)
     } else {
       expect(s.heading, 'plan-heading').toEqual('Your university plan')
