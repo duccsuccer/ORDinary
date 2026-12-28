@@ -674,8 +674,7 @@ export function ordCountdown(status: string, ord: string, today: string): OrdCou
 /** Published dates only: application windows, reporting dates and the user's ORD. */
 export function buildCalendarEvents(schools: Uni[], input: OverviewInput): CalendarEvent[] {
   const events: CalendarEvent[] = []
-  for (const school of Array.isArray(schools) ? schools : []) {
-    if (!school) continue
+  for (const school of schools) {
     const id = schoolId(school)
     const windowUrl = firstSafeSourceUrl(school)
     const { open, close } = applicationWindow(school)
