@@ -17,7 +17,6 @@ function Terrain(){
 
 function Campus(){
   return <g transform="translate(495 164)" stroke="currentColor" strokeWidth="1.2" fill="var(--rock)">
-    {/* Stairs, colonnade and side wing */}
     {[4,3,2,1,0].map(n=><path key={n} transform={`translate(${-3*n} ${4*n})`} d="M-91 13 16 62 95 22V17L-12-32-91 7ZM-91 7 16 56 95 17M16 56V62"/>)}
     <path d="M-67 7V-49L-3-82 85-42V15L16 49Z" fill="var(--shade)"/>
     <path d="M16 49V-10L85-42V15Z"/>

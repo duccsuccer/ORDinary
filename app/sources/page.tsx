@@ -70,15 +70,11 @@ function SourceRef({ uni, index }: { uni: Uni; index: number }) {
   if (!source) {
     return <span className={`${styles.ref} ${styles.unlinked}`}>Source not linked — treat as unverified.</span>
   }
-  const href = safeHref(source.url)
+  const href = safeHref(source.url)!
   const label = typeof source.title === 'string' && source.title.trim() !== '' ? source.title : 'Official source'
   return (
     <span className={styles.ref}>
-      {href ? (
-        <a href={href} className={styles.sourceLink} target="_blank" rel="noopener noreferrer">{label} <ArrowUpRight size={16} aria-hidden="true" className={styles.linkIcon} /></a>
-      ) : (
-        <span className={styles.unlinked}>{label} — link unavailable, treat as unverified.</span>
-      )}
+      <a href={href} className={styles.sourceLink} target="_blank" rel="noopener noreferrer">{label} <ArrowUpRight size={16} aria-hidden="true" className={styles.linkIcon} /></a>
     </span>
   )
 }

@@ -80,10 +80,8 @@ try{
  assert.equal(await page.evaluate(()=>localStorage.getItem('ordinary.plan.v1')),null)
  await page.goto(url)
  await button('Clone these schools').click()
- if(await button('Continue').isVisible()){
-  await button('Continue').click()
-  await button('See my plan').click()
- }
+ await button('Continue').click()
+ await button('See my plan').click()
  await button('Share plan').click()
  page.on('dialog',d=>d.accept())
  await page.locator('input[type=file]').setInputFiles(file)

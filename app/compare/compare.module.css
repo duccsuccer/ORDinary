@@ -101,7 +101,6 @@
 
 @media (max-width: 860px) {
 
-  .sectionNote { max-width: 68ch }
   .topic { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 20px 0 }
   .topicHead { display: flex; align-items: baseline; gap: 8px }
 
@@ -128,10 +127,5 @@
   .topic { padding: 16px 0 }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .section, .bar { animation: none }
-  .select, .swap, .indexLink, .sourceLink, .sourceItem a { transition: none }
-  .swap:hover:not(:disabled) { transform: none }
-}
 .sectionNote { max-width: 54ch }
 .windowRange { color: var(--secondary); font-size: 13px }

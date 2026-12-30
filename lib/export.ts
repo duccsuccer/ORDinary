@@ -1,4 +1,4 @@
-// Pure calendar export and share-link helpers (MASTER_PROMPT §20).
+// Pure calendar export and share-link helpers.
 // No DOM, storage or network access: safe on server and client.
 
 import { addDaysIso, isValidIsoDate as isDate } from './dates'

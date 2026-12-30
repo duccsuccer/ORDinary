@@ -83,7 +83,6 @@ function yearOptions(start: number, end: number, include: number): number[] {
 }
 
 function clearHash(): void {
-  if (typeof window === 'undefined') return
   window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`)
 }
 
@@ -1062,7 +1061,7 @@ export default function Workspace() {
             </nav>
 
             <div className={styles.tabPanel} key={tab}>
-              {tab==='overview' && <Returning schools={selectedSchools} ord={effectiveOrd} today={today}
+              {tab==='overview' && <Returning schools={selectedSchools} ord={effectiveOrd}
                 accepted={selectedSchools.filter(u=>['Accepted','Reserved'].includes(plan.progress.unis[u.id]?.status)).map(u=>u.id)}
                 done={Object.entries(plan.progress.checklist).filter(([k,v])=>k.startsWith('return:')&&v.done).map(([k])=>k.slice(7))}
                 onChange={ids=>{
@@ -1202,7 +1201,7 @@ export default function Workspace() {
                       )}
                     </section>
 
-                    <section className={`${styles.card} ${styles.dangerCard}`} aria-labelledby="reset-heading">
+                    <section className={styles.card} aria-labelledby="reset-heading">
                       <h2 id="reset-heading" className={styles.cardTitle}>Delete this plan</h2>
                       {!confirmReset ? (
                         <>

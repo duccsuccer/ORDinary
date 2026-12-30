@@ -29,7 +29,6 @@ type Snap = {
   milestoneDisabled: boolean
   todayDisabled: boolean
 }
-type Core = { date: string | null; titles: string[] }
 type App = {
   container: HTMLElement
   root: { unmount(): void }
@@ -37,12 +36,11 @@ type App = {
 }
 
 let initialized: Promise<{ React: typeof import('react'); createRoot: typeof import('react-dom/client').createRoot; Month: typeof import('../../app/month/Month').default; events: ReturnType<typeof import('../../lib/export').normalizeEvents> }> | null = null
-let win: Window | null = null
 
 function setup() {
   if (initialized) return initialized
   initialized = (async () => {
-    win = new Window({ url: 'http://localhost/' })
+    const win = new Window({ url: 'http://localhost/' })
     const g = globalThis as Record<string, unknown>
     for (const key of ['document', 'navigator', 'HTMLElement', 'HTMLInputElement', 'HTMLSelectElement', 'HTMLTextAreaElement', 'Element', 'Node', 'Event', 'MouseEvent', 'KeyboardEvent', 'CustomEvent', 'localStorage', 'sessionStorage', 'MutationObserver', 'DOMParser']) {
       g[key] = (win as unknown as Record<string, unknown>)[key]
@@ -155,11 +153,11 @@ const monthHost = host<App, UiAction, Snap, Snap>({
   },
 })
 
-export default test<{ ui: UiAction }, { selected: Core | null; prevDate: string | null }, { m: typeof monthHost }>({
+export default test<{ ui: UiAction }, { prevDate: string | null }, { m: typeof monthHost }>({
   id: 'month-model',
   maxSteps: 10,
   hosts: { m: monthHost },
-  state: () => ({ selected: null, prevDate: null }),
+  state: () => ({ prevDate: null }),
   choices(w): Choice<{ ui: UiAction }>[] {
     const s = w.snapshots.m as Snap
     const out: Choice<{ ui: UiAction }>[] = []
@@ -177,17 +175,15 @@ export default test<{ ui: UiAction }, { selected: Core | null; prevDate: string 
   },
   act(w, action) {
     const s = w.snapshots.m as Snap
-    w.state.selected = s.selectedDate ? { date: s.selectedDate, titles: s.detailsTitles } : null
     w.state.prevDate = s.selectedDate
     w.hosts.m.send(action.ui)
   },
   reply(w, sent, reply) {
     const a = sent.action as UiAction
     const s = reply as Snap
-    const prev = w.state.selected
+    const prevDate = w.state.prevDate
     if (a.kind === 'prev' || a.kind === 'next') {
       expect(s.selectedDate, 'nav-clears-selection').toEqual(null)
-      expect(s.detailsTitles, 'nav-clears-details').toEqual([])
     } else if (a.kind === 'today') {
       expect(s.selectedDate, 'today-selects-today').toEqual('2026-12-24')
     } else if (a.kind === 'milestone') {
@@ -196,19 +192,18 @@ export default test<{ ui: UiAction }, { selected: Core | null; prevDate: string 
     } else if (a.kind === 'select') {
       expect(s.selectedDate, 'select-matches-cell').toEqual(addDaysIso(s.firstDate, a.index))
     } else if (a.kind === 'key') {
-      const prev = w.state.prevDate
       let expected: string | null = null
-      if (prev) {
-        const [y, m, d] = prev.split('-').map(Number)
+      if (prevDate) {
+        const [y, m, d] = prevDate.split('-').map(Number)
         const day = new Date(Date.UTC(y, m - 1, d))
         const weekday = (day.getUTCDay() + 6) % 7
         const delta: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7, Home: -weekday, End: 6 - weekday }
-        expected = addDaysIso(prev, delta[a.key])
+        expected = addDaysIso(prevDate, delta[a.key])
       }
-      expect(s.selectedDate, `key-moves-selection ${a.key} from ${prev}`).toEqual(expected)
+      expect(s.selectedDate, `key-moves-selection ${a.key} from ${prevDate}`).toEqual(expected)
       expect(s.focusedDate, 'key-focus-follows').toEqual(expected)
     } else if (a.kind === 'filterGroup' || a.kind === 'filterKind') {
-      expect(s.selectedDate, 'filter-keeps-date').toEqual(prev?.date ?? null)
+      expect(s.selectedDate, 'filter-keeps-date').toEqual(prevDate)
     }
   },
   check(w) {

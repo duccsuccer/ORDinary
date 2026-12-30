@@ -8,7 +8,6 @@ import styles from './Returning.module.css'
 type ReturningProps = {
   schools: Uni[]
   ord: string
-  today: string
   accepted: string[]
   done: string[]
   onChange: (ids: string[]) => void

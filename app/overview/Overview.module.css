@@ -97,7 +97,7 @@
 .secondaryButton { border: 1px solid var(--line); background: var(--surface); color: var(--ink) }
 .secondaryButton:hover:not(:disabled) { border-color: var(--accent) }
 .secondaryButton[aria-pressed='true'] { border-color: var(--accent); background: var(--wash) }
-.primaryButton { border: 1px solid var(--accent); background: var(--accent); color: #ffffff }
+.overview .primaryButton { border: 1px solid var(--lime); background: var(--lime); color: var(--on-lime) }
 .primaryButton:hover:not(:disabled) { background: #d5ffa1; border-color: #d5ffa1 }
 .secondaryButton:disabled, .primaryButton:disabled { opacity: 0.5; cursor: not-allowed }
 .legend { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 0.78rem; color: var(--muted) }
@@ -202,11 +202,6 @@
   .dateGrid { grid-template-columns: 1fr }
   .ordBig { font-size: 1.75rem }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .overview *, .overview *::before, .overview *::after { transition: none !important; animation: none !important }
-}
-.overview .primaryButton { color: var(--on-lime); background: var(--lime); border-color: var(--lime) }
 :global(html[data-theme=dark]) .overview { --danger-c: #ffbdb4; --warn-c: #ffdc99; --danger-bg: #3a1c18; --danger-line: #7a3b31  }
 
 .guide { display: grid; gap: clamp(24px,4vw,64px); grid-template-columns: minmax(0,1fr) 180px; align-items: start }

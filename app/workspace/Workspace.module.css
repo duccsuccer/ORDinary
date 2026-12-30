@@ -135,7 +135,6 @@
 .dataGrid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); gap: 20px; align-items: start }
 .stack { display: flex; flex-direction: column; gap: 20px; min-width: 0 }
 .card { display: flex; flex-direction: column; gap: 16px; padding: clamp(20px, 2.6vw, 24px); border: 1px solid var(--line); border-radius: 12px; background: var(--surface);  min-width: 0 }
-.dangerCard { border-color: var(--line) }
 .cardTitle { font-size: clamp(1.2rem, 2vw, 1.45rem); line-height: 1.15; font-weight:500; color: var(--ink) }
 .panelLabel { font-size: 12px; font-weight: 500; letter-spacing: .04em; text-transform: uppercase; line-height: 1.4; color: var(--muted) }
 .syncCard { overflow-wrap: anywhere }
@@ -189,10 +188,6 @@
   .wrap { width: 93% }
   .stepItem { font-size:12px }
   .tab { gap: 6px; font-size: 0.78rem }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .btn, .control, .segment, .schoolRow, .checkRow, .tab { transition: none }
 }
 :global(html[data-theme=dark]) .btnDanger { background: #502622; color: #ffe0db }
 

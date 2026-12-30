@@ -1,10 +1,9 @@
 import {expect} from '@playwright/test'
 import {launchBrowser} from './browser.mjs'
 import AxeBuilder from '@axe-core/playwright'
-import {mkdir,readFile} from 'node:fs/promises'
+import {readFile} from 'node:fs/promises'
 import assert from 'node:assert/strict'
 const base=process.env.BASE_URL||'http://localhost:3131'
-await mkdir('test-results',{recursive:true})
 const browser=await launchBrowser()
 try {
  for(const route of ['A-Level','IB']){
