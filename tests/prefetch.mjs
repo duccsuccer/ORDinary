@@ -14,9 +14,14 @@ async function track(page, cdp) {
   cdp ??= await page.context().newCDPSession(page)
   const reqs = new Map()
   const recs = []
+  const prefetchStarts = []
   await cdp.send('Network.enable')
   cdp.on('Network.requestWillBeSent', e => {
-    reqs.set(e.requestId, {url: e.request.url, type: e.type, headers: e.request.headers, at: Date.now()})
+    const at = e.timestamp
+    if (Object.keys(e.request.headers).some(key => key.toLowerCase() === 'next-router-prefetch')) {
+      prefetchStarts.push(at)
+    }
+    reqs.set(e.requestId, {url: e.request.url, type: e.type, at})
   })
   cdp.on('Network.loadingFinished', e => {
     const r = reqs.get(e.requestId)
@@ -28,12 +33,12 @@ async function track(page, cdp) {
       return recs.slice(n).reduce((a, r) => a + r.bytes, 0)
     },
     summary() {
-      const firstPrefetch = recs.find(r => r.headers['next-router-prefetch'])?.at
-      const split = firstPrefetch ?? Infinity
+      const split = prefetchStarts[0] ?? Infinity
       const initial = recs.filter(r => r.at < split)
       const extra = recs.filter(r => r.at >= split)
       const sum = (list, types) => list.filter(r => types.includes(r.type)).reduce((a, r) => a + r.bytes, 0)
       return {
+        prefetchStarts: prefetchStarts.length,
         initialJs: sum(initial, ['Script']),
         extraJs: sum(extra, ['Script']),
         extraRsc: sum(extra, ['Fetch', 'XHR']),
@@ -174,7 +179,7 @@ for (const [k, v] of Object.entries(out)) {
     console.log(k, JSON.stringify({
       initialJsKiB: kib(v.initialJs), extraJsKiB: kib(v.extraJs),
       extraRscKiB: kib(v.extraRsc), extraCssKiB: kib(v.extraCss),
-      extraAllKiB: kib(v.extraAll), extraRequests: v.extraRequests
+      extraAllKiB: kib(v.extraAll), extraRequests: v.extraRequests, prefetchStarts: v.prefetchStarts
     }))
   } else console.log(k, JSON.stringify(v))
 }
@@ -182,7 +187,7 @@ for (const [k, v] of Object.entries(out)) {
 // Assertions: default fast behavior preserved, Save-Data intent works, offline tradeoff honest
 assert(out.fast.extraJs > 100 * 1024, 'fast network must keep viewport prefetch')
 assert(out.slowNoSaveData.extraAll > 50 * 1024, '2g without saveData must keep viewport prefetch')
-assert.equal(out.slowSaveData.extraAll, 0, 'saveData must suppress viewport prefetch')
+assert.equal(out.slowSaveData.prefetchStarts, 0, 'saveData must suppress even unfinished viewport prefetches')
 assert(out.slowSaveDataClickHover.hoverBytes > 0, 'hover must trigger intent prefetch under saveData')
 assert(out.slowSaveDataFocus.hoverBytes > 0, 'focus must trigger intent prefetch under saveData')
 assert(out.slowSaveDataClickHover.ms < out.slowSaveDataClickNoHover.ms, 'hover must speed up cold saveData click')

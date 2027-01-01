@@ -64,15 +64,20 @@ it('gates only explicit saveData and restores default prefetch on intent', () =>
   expect(onMouseEnter).toHaveBeenCalledOnce()
 })
 
-it('restores prefetch on focus and touchstart while calling supplied handlers', () => {
+it('restores prefetch on focus while calling the supplied handler', () => {
   const {anchor, onFocus} = render(true)
+  expect(prefetchProps.at(-1)).toBe(false)
   fire(anchor, 'focusin')
   expect(prefetchProps.at(-1)).toBeUndefined()
   expect(onFocus).toHaveBeenCalledOnce()
-  const second = render(true)
-  fire(second.anchor, 'touchstart')
+})
+
+it('restores prefetch on touchstart while calling the supplied handler', () => {
+  const {anchor, onTouchStart} = render(true)
+  expect(prefetchProps.at(-1)).toBe(false)
+  fire(anchor, 'touchstart')
   expect(prefetchProps.at(-1)).toBeUndefined()
-  expect(second.onTouchStart).toHaveBeenCalledOnce()
+  expect(onTouchStart).toHaveBeenCalledOnce()
 })
 
 it('keeps default prefetch on slow effectiveType without saveData', () => {
