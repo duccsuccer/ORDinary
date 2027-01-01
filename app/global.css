@@ -103,7 +103,7 @@ a{color:inherit;text-underline-offset:4px}
   .brand svg{width:22px}
   .mast .navPlan{padding:0 8px;font-size:13px;white-space:nowrap}
 }
-@media print{.mast,.foot{display:none}}
+@media print{.mast,.foot,.dataSaver{display:none}}
 .qual-picker{display:inline-flex;flex-wrap:wrap;gap:4px;margin:24px 0 0;border:1px solid var(--line);padding:4px;border-radius:10px;background:var(--surface)}
 .qual-picker button{border:0;border-radius:6px;padding:8px 16px;min-height:40px;background:none;color:var(--muted);font-size:14px;font-weight:500}
 .qual-picker button:hover{background:var(--wash);color:var(--ink)}
