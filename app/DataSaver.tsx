@@ -4,7 +4,7 @@ import {useSyncExternalStore} from 'react'
 
 const KEY = 'ord-data-saver'
 let enabled = false
-if (typeof window !== 'undefined' && typeof window.localStorage !== 'undefined') {
+if (typeof window !== 'undefined') {
   try {enabled = window.localStorage.getItem(KEY) === '1'} catch {}
 }
 const listeners = new Set<() => void>()
@@ -39,9 +39,9 @@ export default function DataSaverBanner() {
   if (!available) return null
   return <div className="dataSaver" role="region" aria-label="Data saving">
     <label>
-      <input type="checkbox" checked={on} onChange={e => setDataSaver(e.target.checked)}/>
-      Save data: limit link preloading
+      <input type="checkbox" aria-describedby="data-saver-help" checked={on} onChange={e => setDataSaver(e.target.checked)}/>
+      Limit link preloading to save data
     </label>
-    <span>Pages load on hover, focus or tap instead of ahead of time. A direct tap on a slow connection is slower, and offline links need hover or focus first. Applies to new page loads.</span>
+    <span id="data-saver-help">On future visits, links load when you hover, focus or tap. Taps may take longer on slow connections. Pages that haven’t loaded yet won’t open offline.</span>
   </div>
 }

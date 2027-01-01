@@ -91,16 +91,21 @@ it('gates prefetch only after explicit opt-in and persists it', () => {
   expect(reread.onMouseEnter).toHaveBeenCalledOnce()
 })
 
-it('restores prefetch on focus and touchstart while calling supplied handlers', () => {
+it('restores prefetch on focus while calling the supplied handler', () => {
   const {anchor, checkbox, onFocus} = render(true)
   toggle(checkbox!, true)
+  expect(prefetchProps.at(-1)).toBe(false)
   fire(anchor, 'focusin')
   expect(prefetchProps.at(-1)).toBeUndefined()
   expect(onFocus).toHaveBeenCalledOnce()
-  const second = render(true, true)
-  fire(second.anchor, 'touchstart')
+})
+
+it('restores prefetch on touchstart while calling the supplied handler', () => {
+  const {anchor, onTouchStart} = render(true, true)
+  expect(prefetchProps.at(-1)).toBe(false)
+  fire(anchor, 'touchstart')
   expect(prefetchProps.at(-1)).toBeUndefined()
-  expect(second.onTouchStart).toHaveBeenCalledOnce()
+  expect(onTouchStart).toHaveBeenCalledOnce()
 })
 
 it('is reversible without reload', () => {
