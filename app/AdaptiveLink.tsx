@@ -5,28 +5,26 @@ import {useState, type ComponentProps} from 'react'
 
 type Props = ComponentProps<typeof Link>
 
-function getConnection() {
-  return typeof navigator === 'undefined'
-    ? undefined
-    : (navigator as Navigator & {
-        connection?: {saveData?: boolean; effectiveType?: string}
-      }).connection
+function saveDataEnabled() {
+  return typeof navigator !== 'undefined' &&
+    (navigator as Navigator & {connection?: {saveData?: boolean}}).connection?.saveData === true
 }
 
-// next/link already prefetches on mouseenter/touchstart even with prefetch={false}.
-// Only viewport prefetch and keyboard focus intent need to be gated here.
-export default function AdaptiveLink({prefetch, onFocus, ...props}: Props) {
-  const [constrained] = useState(() => {
-    const c = getConnection()
-    return !!c?.saveData || c?.effectiveType === 'slow-2g' || c?.effectiveType === '2g'
-  })
-  const [focused, setFocused] = useState(false)
+// App-router Link skips hover/touch prefetch when prefetch={false}, so restore
+// default prefetch on intent (per Next's HoverPrefetchLink guide).
+export default function AdaptiveLink({
+  prefetch, onMouseEnter, onFocus, onTouchStart, ...props
+}: Props) {
+  const [constrained] = useState(saveDataEnabled)
+  const [intent, setIntent] = useState(false)
+  const activate = () => {
+    if (constrained && prefetch !== false) setIntent(true)
+  }
   return <Link
     {...props}
-    prefetch={constrained && !focused ? false : prefetch}
-    onFocus={e => {
-      if (constrained) setFocused(true)
-      onFocus?.(e)
-    }}
+    prefetch={prefetch === false || !constrained || intent ? prefetch : false}
+    onMouseEnter={e => {activate(); onMouseEnter?.(e)}}
+    onFocus={e => {activate(); onFocus?.(e)}}
+    onTouchStart={e => {activate(); onTouchStart?.(e)}}
   />
 }

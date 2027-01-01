@@ -1,16 +1,17 @@
-// Repro + benchmark for viewport vs intent-based prefetch.
+// Repro + benchmark assertions for Save-Data intent-based prefetch.
 // Usage: node tests/prefetch.mjs <port> [label]
+import assert from 'node:assert/strict'
 import {launchBrowser} from './browser.mjs'
 
-const port = Number(process.argv[2] || 3181)
+const port = Number(process.argv[2] || 3184)
 const label = process.argv[3] || `port-${port}`
 const base = `http://127.0.0.1:${port}`
+const sel = '.universities a[href="/compare"]'
 const kib = b => Math.round(b / 102.4) / 10
 const median = xs => xs.sort((a, b) => a - b)[Math.floor(xs.length / 2)]
-const sel = '.universities a[href="/compare"]'
 
-async function track(context, page) {
-  const cdp = await context.newCDPSession(page)
+async function track(page, cdp) {
+  cdp ??= await page.context().newCDPSession(page)
   const reqs = new Map()
   const recs = []
   await cdp.send('Network.enable')
@@ -23,6 +24,9 @@ async function track(context, page) {
   })
   return {
     recs,
+    bytesSince(n) {
+      return recs.slice(n).reduce((a, r) => a + r.bytes, 0)
+    },
     summary() {
       const firstPrefetch = recs.find(r => r.headers['next-router-prefetch'])?.at
       const split = firstPrefetch ?? Infinity
@@ -31,7 +35,6 @@ async function track(context, page) {
       const sum = (list, types) => list.filter(r => types.includes(r.type)).reduce((a, r) => a + r.bytes, 0)
       return {
         initialJs: sum(initial, ['Script']),
-        initialAll: initial.reduce((a, r) => a + r.bytes, 0),
         extraJs: sum(extra, ['Script']),
         extraRsc: sum(extra, ['Fetch', 'XHR']),
         extraCss: sum(extra, ['Stylesheet']),
@@ -42,12 +45,7 @@ async function track(context, page) {
   }
 }
 
-async function settle(page, ms = 1800) {
-  await page.waitForLoadState('networkidle')
-  await page.waitForTimeout(ms)
-}
-
-async function constrained(ctx, saveData = true, effectiveType = '4g') {
+async function config(ctx, {saveData = false, effectiveType = '4g'}) {
   await ctx.addInitScript(([saveData, effectiveType]) => {
     Object.defineProperty(navigator, 'connection', {
       configurable: true,
@@ -56,26 +54,58 @@ async function constrained(ctx, saveData = true, effectiveType = '4g') {
   }, [saveData, effectiveType])
 }
 
-async function clickLatency(page, opts = {}) {
-  const {hover = false, focus = false, hoverWait = 900, runs = 3} = opts
-  const times = []
+async function throttle(page) {
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Network.emulateNetworkConditions', {
+    offline: false, latency: 300, downloadThroughput: 50 * 1024, uploadThroughput: 50 * 1024
+  })
+  return cdp
+}
+
+// Every sample uses a brand-new browser context: no HTTP or router cache reuse.
+async function coldClick(opts, runs = 3) {
+  const {hover = false, focus = false, offline = false, ...net} = opts
+  const samples = []
   for (let i = 0; i < runs; i++) {
-    await page.goto(base + '/', {waitUntil: 'networkidle'})
-    await settle(page, 1000)
+    const ctx = await browser.newContext({viewport: {width: 1280, height: 800}})
+    await config(ctx, net)
+    const page = await ctx.newPage()
+    const cdp = net.throttled ? await throttle(page) : undefined
+    const t = await track(page, cdp)
+    await page.goto(base + '/', {waitUntil: net.throttled ? 'load' : 'networkidle'})
+    await page.waitForTimeout(net.throttled ? 2000 : 1400)
+    const before = t.recs.length
     if (hover) {
       await page.hover(sel)
-      await page.waitForTimeout(hoverWait)
+      await page.waitForTimeout(net.throttled ? 5000 : 1000)
     } else if (focus) {
       await page.locator(sel).focus()
-      await page.waitForTimeout(hoverWait)
+      await page.waitForTimeout(1000)
+    }
+    const hoverBytes = t.bytesSince(before)
+    if (offline) {
+      // Use the same CDP session as throttling; Playwright setOffline can be overridden by it.
+      const c = cdp ?? await ctx.newCDPSession(page)
+      await c.send('Network.emulateNetworkConditions', {
+        offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0
+      })
     }
     await page.evaluate(() => {window.__clickAt = performance.now()})
     await page.click(sel)
-    await page.waitForURL('**/compare')
-    await page.waitForSelector('h1')
-    times.push(Math.round(await page.evaluate(() => performance.now() - window.__clickAt)))
+    try {
+      await page.waitForURL('**/compare', {timeout: 8000})
+      await page.waitForSelector('h1', {timeout: 8000})
+      samples.push({ms: Math.round(await page.evaluate(() => performance.now() - window.__clickAt)), hoverBytes, landed: true})
+    } catch {
+      samples.push({ms: null, hoverBytes, landed: false})
+    }
+    await ctx.close()
   }
-  return median(times)
+  return {
+    landed: samples.filter(s => s.landed).length,
+    ms: median(samples.filter(s => s.ms !== null).map(s => s.ms)) ?? null,
+    hoverBytes: median(samples.map(s => s.hoverBytes))
+  }
 }
 
 const browser = await launchBrowser()
@@ -87,115 +117,39 @@ function watch(ctx) {
   })
 }
 
-// 1. Default (fast) network: viewport prefetch baseline
-{
+async function loadBytes(net, caseName) {
   const ctx = await browser.newContext({viewport: {width: 1280, height: 800}})
   watch(ctx)
+  await config(ctx, net)
   const page = await ctx.newPage()
-  const t = await track(ctx, page)
-  await page.goto(base + '/', {waitUntil: 'networkidle'})
-  await settle(page)
-  out.fast = t.summary()
-  out.fast.saveData = await page.evaluate(() => navigator.connection?.saveData ?? null)
-  out.fast.effectiveType = await page.evaluate(() => navigator.connection?.effectiveType ?? null)
+  const cdp = net.throttled ? await throttle(page) : undefined
+  const t = await track(page, cdp)
+  await page.goto(base + '/', {waitUntil: net.throttled ? 'load' : 'networkidle'})
+  await page.waitForTimeout(net.throttled ? 2500 : 1800)
+  out[caseName] = t.summary()
   await ctx.close()
 }
 
-// 2. Fast click latency with/without hover
-{
-  const ctx = await browser.newContext({viewport: {width: 1280, height: 800}})
-  watch(ctx)
-  const page = await ctx.newPage()
-  out.clickFastNoHover = await clickLatency(page, {runs: 5})
-  out.clickFastHover = await clickLatency(page, {hover: true, runs: 5})
-  await ctx.close()
-}
+await loadBytes({saveData: false, effectiveType: '4g'}, 'fast')
+await loadBytes({saveData: false, effectiveType: '2g', throttled: true}, 'slowNoSaveData')
+await loadBytes({saveData: true, effectiveType: '2g', throttled: true}, 'slowSaveData')
 
-// 3. Save-Data: viewport prefetch suppressed, intent still works
-{
-  const ctx = await browser.newContext({viewport: {width: 1280, height: 800}})
-  watch(ctx)
-  await constrained(ctx, true, '4g')
-  const page = await ctx.newPage()
-  const t = await track(ctx, page)
-  await page.goto(base + '/', {waitUntil: 'networkidle'})
-  await settle(page)
-  out.saveData = t.summary()
-  out.clickSaveDataNoHover = await clickLatency(page, {runs: 5})
-  out.clickSaveDataHover = await clickLatency(page, {hover: true, runs: 5})
-  // Keyboard focus intent
-  await page.goto(base + '/', {waitUntil: 'networkidle'})
-  await settle(page, 1000)
-  const before = t.recs.length
-  await page.locator(sel).focus()
-  await page.waitForTimeout(1200)
-  out.saveData.focusIntentBytes = t.recs.slice(before).reduce((a, r) => a + r.bytes, 0)
-  await ctx.close()
-}
+out.fastClickNoHover = await coldClick({saveData: false, effectiveType: '4g'})
+out.fastClickHover = await coldClick({saveData: false, effectiveType: '4g', hover: true})
+out.slowNoSaveDataClickNoHover = await coldClick({saveData: false, effectiveType: '2g', throttled: true})
+out.slowNoSaveDataClickHover = await coldClick({saveData: false, effectiveType: '2g', throttled: true, hover: true})
+out.slowSaveDataClickNoHover = await coldClick({saveData: true, effectiveType: '2g', throttled: true})
+out.slowSaveDataClickHover = await coldClick({saveData: true, effectiveType: '2g', throttled: true, hover: true})
+out.slowSaveDataFocus = await coldClick({saveData: true, effectiveType: '2g', throttled: true, focus: true})
+out.offlineNoSaveData = await coldClick({saveData: false, effectiveType: '2g', throttled: true, offline: true}, 1)
+out.offlineSaveDataNoHover = await coldClick({saveData: true, effectiveType: '2g', throttled: true, offline: true}, 1)
+out.offlineSaveDataHover = await coldClick({saveData: true, effectiveType: '2g', throttled: true, hover: true, offline: true}, 1)
 
-// 4. Slow effectiveType + throttled network
-{
-  const ctx = await browser.newContext({viewport: {width: 1280, height: 800}})
-  watch(ctx)
-  await constrained(ctx, false, '2g')
-  const page = await ctx.newPage()
-  const cdp = await ctx.newCDPSession(page)
-  await cdp.send('Network.emulateNetworkConditions', {
-    offline: false, latency: 300, downloadThroughput: 50 * 1024, uploadThroughput: 50 * 1024
-  })
-  const t = await track(ctx, page)
-  await page.goto(base + '/', {waitUntil: 'load'})
-  await page.waitForTimeout(3500)
-  out.slow = t.summary()
-  out.slow.effectiveType = await page.evaluate(() => navigator.connection.effectiveType)
-  out.clickSlowNoHover = await clickLatency(page, {runs: 2})
-  out.clickSlowHover = await clickLatency(page, {hover: true, hoverWait: 2500, runs: 2})
-  await ctx.close()
-}
-
-// 5. Dropped connection during hover/click, then recovery
-{
-  const ctx = await browser.newContext({viewport: {width: 1280, height: 800}})
-  watch(ctx)
-  const page = await ctx.newPage()
-  await page.goto(base + '/', {waitUntil: 'networkidle'})
-  await ctx.setOffline(true)
-  await page.hover(sel)
-  await page.click(sel)
-  await page.waitForTimeout(600)
-  out.offline = {url: page.url(), hasBody: await page.locator('body').count() > 0}
-  await ctx.setOffline(false)
-  await page.goto(base + '/', {waitUntil: 'networkidle'})
-  await page.click(sel)
-  await page.waitForURL('**/compare')
-  out.offline.recovered = await page.locator('h1').first().innerText()
-  await ctx.close()
-}
-// Offline on a constrained connection (no prefetched cache)
-{
-  const ctx = await browser.newContext({viewport: {width: 1280, height: 800}})
-  watch(ctx)
-  await constrained(ctx, true, '2g')
-  const page = await ctx.newPage()
-  await page.goto(base + '/', {waitUntil: 'networkidle'})
-  await ctx.setOffline(true)
-  await page.hover(sel)
-  await page.click(sel)
-  await page.waitForTimeout(600)
-  out.offlineConstrained = {url: page.url(), hasBody: await page.locator('body').count() > 0}
-  await ctx.setOffline(false)
-  await page.goto(base + '/', {waitUntil: 'networkidle'})
-  await page.click(sel)
-  await page.waitForURL('**/compare')
-  out.offlineConstrained.recovered = await page.locator('h1').first().innerText()
-  await ctx.close()
-}
-
-// 6. Normal link behavior: keyboard, modifier click, touch
+// Normal link behavior (keyboard, modifier click, touch) under Save-Data
 {
   const ctx = await browser.newContext({viewport: {width: 1280, height: 800}, hasTouch: true})
   watch(ctx)
-  await constrained(ctx, true, '2g')
+  await config(ctx, {saveData: true, effectiveType: '2g'})
   const page = await ctx.newPage()
   await page.goto(base + '/', {waitUntil: 'networkidle'})
   const link = page.locator(sel)
@@ -214,14 +168,31 @@ function watch(ctx) {
 }
 
 await browser.close()
+
 for (const [k, v] of Object.entries(out)) {
-  if (v && typeof v === 'object' && 'initialAll' in v) {
+  if (v && typeof v === 'object' && 'initialJs' in v) {
     console.log(k, JSON.stringify({
-      initialJsKiB: kib(v.initialJs), initialAllKiB: kib(v.initialAll),
-      extraJsKiB: kib(v.extraJs), extraRscKiB: kib(v.extraRsc),
-      extraCssKiB: kib(v.extraCss), extraAllKiB: kib(v.extraAll),
-      extraRequests: v.extraRequests,
-      focusIntentBytes: v.focusIntentBytes, saveData: v.saveData, effectiveType: v.effectiveType
+      initialJsKiB: kib(v.initialJs), extraJsKiB: kib(v.extraJs),
+      extraRscKiB: kib(v.extraRsc), extraCssKiB: kib(v.extraCss),
+      extraAllKiB: kib(v.extraAll), extraRequests: v.extraRequests
     }))
   } else console.log(k, JSON.stringify(v))
 }
+
+// Assertions: default fast behavior preserved, Save-Data intent works, offline tradeoff honest
+assert(out.fast.extraJs > 100 * 1024, 'fast network must keep viewport prefetch')
+assert(out.slowNoSaveData.extraAll > 50 * 1024, '2g without saveData must keep viewport prefetch')
+assert.equal(out.slowSaveData.extraAll, 0, 'saveData must suppress viewport prefetch')
+assert(out.slowSaveDataClickHover.hoverBytes > 0, 'hover must trigger intent prefetch under saveData')
+assert(out.slowSaveDataFocus.hoverBytes > 0, 'focus must trigger intent prefetch under saveData')
+assert(out.slowSaveDataClickHover.ms < out.slowSaveDataClickNoHover.ms, 'hover must speed up cold saveData click')
+assert.equal(out.offlineNoSaveData.landed, 1, '2g without saveData navigates offline from prefetch')
+assert.equal(out.offlineSaveDataNoHover.landed, 0, 'saveData without intent cannot navigate offline')
+assert.equal(out.offlineSaveDataHover.landed, 1, 'saveData with hover intent navigates offline')
+assert.equal(out.normal.modifierOpensNewTab, true)
+assert.equal(out.normal.tabFocusIsLink, true)
+assert.equal(out.normal.touchNavigates, true)
+assert.equal(out.normal.href, '/compare')
+assert.equal(out.normal.target, null)
+
+console.log('ALL ASSERTIONS PASSED')
