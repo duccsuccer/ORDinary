@@ -67,6 +67,10 @@ a{color:inherit;text-underline-offset:4px}
 .searchPanel nav{padding:8px;max-height:calc(74dvh - 62px);overflow:auto}
 .searchPanel a svg:last-child{margin-left:auto;color:var(--muted)}
 .searchPanel p{padding:0 12px;color:var(--muted)}
+.dataSaver{width:var(--width);margin:12px auto 0;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:var(--tint);font-size:13px;display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px}
+.dataSaver label{display:flex;align-items:center;gap:8px;font-weight:500;cursor:pointer}
+.dataSaver input{accent-color:var(--accent);width:16px;height:16px;margin:0}
+.dataSaver span{color:var(--muted);flex:1 1 320px}
 .foot{border-top:1px solid var(--line);padding:32px 0;flex-wrap:wrap;gap:12px 24px;color:var(--muted);font-size:13px}
 .foot span{margin-right:auto}
 .foot a{text-decoration:none}
@@ -99,7 +103,7 @@ a{color:inherit;text-underline-offset:4px}
   .brand svg{width:22px}
   .mast .navPlan{padding:0 8px;font-size:13px;white-space:nowrap}
 }
-@media print{.mast,.foot{display:none}}
+@media print{.mast,.foot,.dataSaver{display:none}}
 .qual-picker{display:inline-flex;flex-wrap:wrap;gap:4px;margin:24px 0 0;border:1px solid var(--line);padding:4px;border-radius:10px;background:var(--surface)}
 .qual-picker button{border:0;border-radius:6px;padding:8px 16px;min-height:40px;background:none;color:var(--muted);font-size:14px;font-weight:500}
 .qual-picker button:hover{background:var(--wash);color:var(--ink)}

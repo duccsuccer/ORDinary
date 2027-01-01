@@ -1,7 +1,7 @@
 'use client'
 
 import {useEffect, useRef, useState} from 'react'
-import Link from 'next/link'
+import Link from './AdaptiveLink'
 import {usePathname} from 'next/navigation'
 import {ArrowRight, ArrowUpRight, BookOpen, ChevronDown, CircleHelp, GitCompareArrows, GraduationCap, House, ListChecks, Menu, Moon, Search, Sun, X} from 'lucide-react'
 
