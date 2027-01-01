@@ -13,6 +13,8 @@ node tests/visual.mjs
 node tests/theme.mjs
 ```
 
+Use `node tests/theme.mjs --benchmark` in Chrome to also measure theme-switch latency at 4× CPU throttling.
+
 Set `BASE_URL` for a different preview origin. Chrome is the default; set `BROWSER` to `webkit` or `firefox` with the corresponding Playwright browser installed. Freeze the Playwright clock in date-sensitive scenarios.
 
 ## Sync checks

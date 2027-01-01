@@ -15,10 +15,7 @@ try{
   const button=name=>page.getByRole('button',{name,exact:true})
   const date=page.locator('#ord')
   const calendar=page.getByRole('dialog',{name:'Choose date'})
-  const shot=async name=>{
-    await page.waitForTimeout(400)
-    await page.screenshot({path:'test-results/'+name+'.png'})
-  }
+  const shot=name=>page.screenshot({path:'test-results/'+name+'.png',animations:'disabled'})
   async function audit(){
     const {violations}=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze()
     for(const v of violations)errors.push([v.id,v.nodes[0].target,v.nodes[0].failureSummary])
@@ -71,7 +68,7 @@ try{
   await page.locator('select').first().click()
   await shot('university-menu')
   await page.keyboard.press('Escape')
-  await page.goto(base+'/plan',{waitUntil:'networkidle'})
+  await page.goto(base+'/plan')
   await expect(page.locator('html')).toHaveAttribute('data-theme','light')
   await date.click()
   await button('Next month').click()

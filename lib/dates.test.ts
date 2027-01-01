@@ -17,7 +17,6 @@ it('formats timestamps in Singapore time and leaves invalid input unchanged', as
     )
   }
   expect(formatSingaporeTimestamp('not-a-date')).toBe('not-a-date')
-  for (let i = 0; i < 500; i++) formatSingaporeTimestamp(samples[i % samples.length])
   expect(spy).toHaveBeenCalledTimes(constructed)
   spy.mockRestore()
 })

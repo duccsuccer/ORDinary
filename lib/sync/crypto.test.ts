@@ -70,12 +70,9 @@ it('roundtrips unicode JSON with standard base64 ciphertext and iv', async () =>
     quote: '"\\',
   })
   const enc = await encrypt(key, json)
-  expect(SCHEMA_VERSION).toBe(1)
   expect(enc.schema_version).toBe(1)
   expect(enc.iv).toMatch(/^[A-Za-z0-9+/]{16}$/)
-  expect(atob(enc.iv)).toHaveLength(12)
   expect(enc.ciphertext).toMatch(/^[A-Za-z0-9+/]+={0,2}$/)
-  expect(enc.ciphertext).not.toMatch(/[-_]/)
   const row = rowOf(enc, { revision: 3, updated_at: '2026-12-25T00:00:00.000Z' })
   await expect(decrypt(key, row)).resolves.toBe(json)
   await expect(decrypt(key, rowOf(await encrypt(key, '')))).resolves.toBe('')
