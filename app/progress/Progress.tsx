@@ -2,11 +2,11 @@
 
 import DateField from '../DateField';
 
-import { useMemo, useRef, useState, type FormEvent } from 'react';
+import { memo, useMemo, useRef, useState, type FormEvent } from 'react';
 import { z } from 'zod';
 import { AlertCircle, CalendarDays, CheckCircle2, Circle, Download, ExternalLink, History, NotebookPen, Plus, Printer, Trash2, Undo2,
   Users } from 'lucide-react';
-import { applicationWindow, diffDays, formatDisplayDate as formatDay, isValidIsoDate } from '../../lib/dates';
+import { applicationWindow, diffDays, formatDisplayDate as formatDay, formatSingaporeTimestamp as formatTimestamp, isValidIsoDate } from '../../lib/dates';
 import type { Uni } from '../../lib/types';
 import { download } from '../download';
 import { needsApplication, STATUSES } from './status';
@@ -75,10 +75,22 @@ function newId(tasks: UniProgress['custom']): string {
   return `c-${index}`;
 }
 
-function formatTimestamp(iso: string): string {
-  const parsed = new Date(iso);
-  return Number.isFinite(parsed.getTime()) ? parsed.toLocaleString('en-SG',{timeZone:'Asia/Singapore',dateStyle:'medium',timeStyle:'short'}) : iso;
-}
+const HistoryList = memo(function HistoryList({ history, status }: { history: UniProgress['history']; status: Status }) {
+  if (!history.length) {
+    return <p className={styles.emptyInline}>No status changes recorded yet. Current status: {status}.</p>;
+  }
+  return (
+    <ol className={styles.historyList}>
+      {[...history].reverse().map((entry, index) => (
+        <li key={`${entry.at}-${index}`} className={styles.historyItem}>
+          <span className={styles.historyDot} data-tone={statusTone(entry.status)} aria-hidden="true" />
+          <span className={styles.historyStatus}>{entry.status}</span>
+          <time className={styles.historyTime} dateTime={entry.at}>{formatTimestamp(entry.at)}</time>
+        </li>
+      ))}
+    </ol>
+  );
+});
 
 function statusTone(status: Status): 'neutral' | 'progress' | 'positive' | 'negative' | 'appeal' {
   switch (status) {
@@ -277,7 +289,6 @@ export default function Progress({ schools, today, value, onChange }: {
     download(`checklist-${id}.txt`, lines.join('\n'), 'text/plain;charset=utf-8');
   }
 
-  const latestHistory = [...activeUp.history].reverse();
   const { open, close } = applicationWindow(active ?? {});
   const closeInfo = close && needsApplication(activeUp.status) ? deadlineLabel(diffDays(today, close), close) : null;
 
@@ -534,19 +545,7 @@ export default function Progress({ schools, today, value, onChange }: {
                   <div className={styles.blockHead}>
                     <h4 id="history-heading" className={styles.blockTitle}><History size={16} aria-hidden="true" /> Status history</h4>
                   </div>
-                  {latestHistory.length === 0 ? (
-                    <p className={styles.emptyInline}>No status changes recorded yet. Current status: {activeUp.status}.</p>
-                  ) : (
-                    <ol className={styles.historyList}>
-                      {latestHistory.map((entry, index) => (
-                        <li key={`${entry.at}-${index}`} className={styles.historyItem}>
-                          <span className={styles.historyDot} data-tone={statusTone(entry.status)} aria-hidden="true" />
-                          <span className={styles.historyStatus}>{entry.status}</span>
-                          <time className={styles.historyTime} dateTime={entry.at}>{formatTimestamp(entry.at)}</time>
-                        </li>
-                      ))}
-                    </ol>
-                  )}
+                  <HistoryList history={activeUp.history} status={activeUp.status} />
                   {activeUp.updatedAt && (
                     <p className={styles.help}>Last updated by you: {formatTimestamp(activeUp.updatedAt)}</p>
                   )}

@@ -5,6 +5,12 @@ export const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'Jun
 const sg = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Singapore' })
 export const singaporeToday = () => sg.format(new Date())
 
+const sgTimestamp = new Intl.DateTimeFormat('en-SG', { timeZone: 'Asia/Singapore', dateStyle: 'medium', timeStyle: 'short' })
+export function formatSingaporeTimestamp(iso: string): string {
+  const parsed = new Date(iso)
+  return Number.isFinite(parsed.getTime()) ? sgTimestamp.format(parsed) : iso
+}
+
 // Verify the round trip because Date.parse normalizes impossible days like 2027-02-29.
 export function parseIsoDate(value: unknown): number | null {
   if (typeof value !== 'string' || !/^[1-9]\d{3}-\d{2}-\d{2}$/.test(value)) return null

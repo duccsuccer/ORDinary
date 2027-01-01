@@ -10,7 +10,8 @@
     "lint": "eslint app lib",
     "check": "tsc --noEmit",
     "validate": "vitest run lib/data.test.ts",
-    "test:tear": "tear test --runs 100"
+    "test:tear": "tear test --runs 100",
+    "bench:progress": "node tests/progress-benchmark.mjs"
   },
   "dependencies": {
     "geist": "1.10.0",
