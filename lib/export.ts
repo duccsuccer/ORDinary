@@ -60,15 +60,18 @@ export function safeHttpUrl(value: unknown): string | null {
 }
 
 // RFC 5545: content lines must not exceed 75 octets; continuations start with a space.
+// Lone surrogates fall in 0xD800..0xDFFF and encode as U+FFFD (3 bytes), matching TextEncoder.
+function utf8Width(codePoint: number): number {
+  return codePoint < 0x80 ? 1 : codePoint < 0x800 ? 2 : codePoint < 0x10000 ? 3 : 4
+}
+
 function foldLine(line: string): string {
-  const encoder = new TextEncoder()
-  if (encoder.encode(line).length <= 75) return line
   const parts: string[] = []
   let current = ''
   let bytes = 0
   let limit = 75
   for (const char of line) {
-    const size = encoder.encode(char).length
+    const size = utf8Width(char.codePointAt(0)!)
     if (bytes + size > limit && current !== '') {
       parts.push(current)
       current = ''
@@ -78,7 +81,7 @@ function foldLine(line: string): string {
     current += char
     bytes += size
   }
-  if (current !== '') parts.push(current)
+  parts.push(current)
   return parts.join('\r\n ')
 }
 

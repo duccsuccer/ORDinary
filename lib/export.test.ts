@@ -1,5 +1,28 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { calendar, readShare, share } from './export'
+
+// TextEncoder-based reference for the original foldLine, pinning exact RFC 5545 output.
+function referenceFold(line: string): string {
+  const encoder = new TextEncoder()
+  if (encoder.encode(line).length <= 75) return line
+  const parts: string[] = []
+  let current = ''
+  let bytes = 0
+  let limit = 75
+  for (const char of line) {
+    const size = encoder.encode(char).length
+    if (bytes + size > limit && current !== '') {
+      parts.push(current)
+      current = ''
+      bytes = 0
+      limit = 74
+    }
+    current += char
+    bytes += size
+  }
+  if (current !== '') parts.push(current)
+  return parts.join('\r\n ')
+}
 
 it('exports safe, distinct all-day events with exclusive ends and opt-in reminders', () => {
   const title = 'A, B; C\\D\n' + '📚'.repeat(48)
@@ -23,6 +46,39 @@ it('exports safe, distinct all-day events with exclusive ends and opt-in reminde
   expect(new Set(ics.match(/^UID:.+/gm)).size).toBe(4)
   expect(ics.match(/TRIGGER:-P1D/g)).toHaveLength(4)
   expect(calendar(events)).not.toContain('BEGIN:VALARM')
+})
+
+it('folds exact RFC boundaries at 75/74 octets without splitting code points', () => {
+  const summary = (title: string) => calendar([{ id: 'x', title, start: '2027-01-01' }])
+  expect(summary('A'.repeat(67))).toContain('SUMMARY:' + 'A'.repeat(67) + '\r\n')
+  expect(summary('A'.repeat(68))).toContain('SUMMARY:' + 'A'.repeat(67) + '\r\n A\r\n')
+  expect(summary('A'.repeat(66) + '📚')).toContain('SUMMARY:' + 'A'.repeat(66) + '\r\n 📚\r\n')
+})
+
+it('matches TextEncoder folding across UTF-8 widths and surrogates with zero encode calls', () => {
+  const corpus = [
+    'A'.repeat(74), 'A'.repeat(75), 'A'.repeat(76), 'A'.repeat(160),
+    'é'.repeat(40), '文☀'.repeat(40), '📚'.repeat(48),
+    'A'.repeat(74) + '📚' + 'é'.repeat(20),
+    'A'.repeat(73) + '☀' + '\uD83D' + 'B'.repeat(10),
+    '\uDE00' + '文'.repeat(30) + '\uD83D',
+    'A, B; C\\D\n' + '📚'.repeat(48),
+    'é\uD83D😀\uDE00☀'.repeat(30),
+  ]
+  const spy = vi.spyOn(TextEncoder.prototype, 'encode')
+  try {
+    for (const title of corpus) {
+      spy.mockClear()
+      const ics = calendar([{ id: 'u', title, start: '2027-01-01' }], true)
+      expect(spy).not.toHaveBeenCalled()
+      const escaped = title.replace(/\\/g, '\\\\').replace(/\r\n|\r|\n/g, '\\n').replace(/;/g, '\\;').replace(/,/g, '\\,')
+      expect(ics).toContain(referenceFold('SUMMARY:' + escaped) + '\r\n')
+      expect(ics).toContain(referenceFold('DESCRIPTION:' + escaped) + '\r\n')
+      expect(ics.split('\r\n').every(line => Buffer.byteLength(line) <= 75)).toBe(true)
+    }
+  } finally {
+    spy.mockRestore()
+  }
 })
 
 it('shares only ordered unique IDs and rejects malformed or oversized shortlists', () => {
