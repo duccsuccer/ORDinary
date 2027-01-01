@@ -134,6 +134,7 @@ a{color:inherit;text-underline-offset:4px}
 :where(button,a,input,textarea,select,label,summary,article,details,tr,li,svg),body,.mast{
   transition:color var(--feedback),background-color var(--feedback),border-color var(--feedback),box-shadow var(--feedback),opacity var(--feedback),translate var(--feedback),scale var(--feedback),rotate var(--feedback)
 }
+html.theme-switch,html.theme-switch *,html.theme-switch *::before,html.theme-switch *::after{transition:none!important}
 main{animation:arrive var(--enter) backwards}
 main [role=status],main [role=alert],details[open]>:not(summary){animation:pop .18s var(--ease)}
 .mast details[open]>div,.searchPanel[open],.datePanel:popover-open{animation:pop .18s var(--ease) backwards}

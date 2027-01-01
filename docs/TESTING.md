@@ -10,6 +10,7 @@ node tests/journey.mjs
 node tests/routes.mjs
 node tests/interface.mjs
 node tests/visual.mjs
+node tests/theme.mjs
 ```
 
 Set `BASE_URL` for a different preview origin. Chrome is the default; set `BROWSER` to `webkit` or `firefox` with the corresponding Playwright browser installed. Freeze the Playwright clock in date-sensitive scenarios.

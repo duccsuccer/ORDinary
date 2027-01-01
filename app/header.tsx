@@ -51,6 +51,7 @@ function QuickSearch(){
 
 export default function Header(){
   const [dark,setDark]=useState(true)
+  const switchFrame=useRef(0)
   const path=usePathname()
   useEffect(()=>{
     const frame=requestAnimationFrame(()=>setDark(document.documentElement.dataset.theme==='dark'))
@@ -76,7 +77,15 @@ export default function Header(){
     }
   },[])
   function theme(){
-    document.documentElement.dataset.theme=dark?'light':'dark'
+    const root=document.documentElement
+    if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
+      root.classList.add('theme-switch')
+      cancelAnimationFrame(switchFrame.current)
+      switchFrame.current=requestAnimationFrame(()=>{
+        switchFrame.current=requestAnimationFrame(()=>root.classList.remove('theme-switch'))
+      })
+    }
+    root.dataset.theme=dark?'light':'dark'
     setDark(!dark)
     try{localStorage.setItem('ord-theme',dark?'light':'dark')}catch{}
   }
