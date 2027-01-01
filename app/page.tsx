@@ -1,7 +1,7 @@
 'use client'
 
 import {useRouter} from 'next/navigation'
-import Link from 'next/link'
+import Link from './AdaptiveLink'
 import {ArrowRight, ArrowUpRight, LockKeyhole, Plus} from 'lucide-react'
 import {useState} from 'react'
 import {formatDisplayDate} from '../lib/dates'

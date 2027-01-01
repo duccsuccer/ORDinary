@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import Link from './AdaptiveLink'
 import { GeistSans } from 'geist/font/sans'
 import { GeistMono } from 'geist/font/mono'
 import Header from './header'
