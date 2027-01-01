@@ -1,4 +1,6 @@
 .page { --danger-f: #8f2d22; --danger-line-f: #dcb7b1; background: var(--bg); color: var(--ink); padding: 44px 0 80px; min-height: 60vh }
+/* Keep the footer below the fold until hydration replaces the loading shell. */
+.page[aria-busy='true'] { min-height: 100dvh }
 .page, .page *, .page *::before, .page *::after { box-sizing: border-box }
 .wrap { width: var(--width); margin: 0 auto; display: flex; flex-direction: column; gap: 20px }
 .page h1, .page h2, .page p, .page fieldset, .page legend, .page ol { margin: 0 }
