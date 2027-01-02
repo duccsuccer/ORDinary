@@ -1,6 +1,8 @@
 import { choice, expect, host, test, type Choice } from '@anomaly/tear/mbt'
 import { Window } from 'happy-dom'
 
+const tabLabels = { overview: 'Overview', progress: 'Progress', share: 'Share & data' }
+
 type UiAction =
   | { kind: 'continue' }
   | { kind: 'primary' }
@@ -12,7 +14,7 @@ type UiAction =
   | { kind: 'school'; index: number }
   | { kind: 'clearSchools' }
   | { kind: 'selectAll' }
-  | { kind: 'tab'; value: 'overview' | 'progress' | 'share' }
+  | { kind: 'tab'; value: keyof typeof tabLabels }
   | { kind: 'createShare' }
   | { kind: 'resetStart' }
   | { kind: 'resetConfirm' }
@@ -91,7 +93,7 @@ function readSnap(app: App): Snap {
   const schools = schoolInputs.map((input) => text(input.closest('label')?.querySelector('span span'))).filter(Boolean)
   const checkedSchools = schoolInputs.map((input, i) => (input.checked ? schools[i] : null)).filter((x): x is string => x !== null)
   const buttonByText = (names: string[]) => Array.from(c.querySelectorAll('button')).find((b) => names.includes(text(b))) as HTMLButtonElement | undefined
-  const primary = buttonByText(['Continue', 'See my plan', 'Save and view plan', 'Save and view plan'])
+  const primary = buttonByText(['Continue', 'See my plan', 'Save and view plan'])
   let stored: Stored | null = null
   try {
     const raw = app.win.localStorage.getItem('ordinary.plan.v1')
@@ -186,7 +188,7 @@ const ws = host<App, UiAction, Snap, Snap>({
       if (!button || button.disabled) throw new Error('school bulk action unavailable')
       await app.act(() => { button.click() })
     } else if (action.kind === 'tab') {
-      const label = action.value === 'overview' ? 'Overview' : action.value === 'progress' ? 'Progress' : 'Share & data'
+      const label = tabLabels[action.value]
       const button = buttonByText([label])
       if (!button) throw new Error('tab missing ' + label)
       await app.act(() => { button.click() })
@@ -275,6 +277,8 @@ export default test<{ ui: UiAction }, { beforeEdit: Stored | null }, { w: typeof
     } else if (a.kind === 'selectAll') {
       expect(s.schools.length, 'all-schools').toEqual(6)
       expect(s.primaryDisabled, 'schools-allow-submit').toEqual(false)
+    } else if (a.kind === 'tab') {
+      expect(s.tab, 'selected-tab').toEqual(tabLabels[a.value])
     } else if (a.kind === 'createShare') {
       expect(/#share=[A-Za-z0-9_-]+$/.test(s.shareUrl), `share-link-created ${s.shareUrl}`).toEqual(true)
     } else if (a.kind === 'resetStart') {
@@ -295,6 +299,5 @@ export default test<{ ui: UiAction }, { beforeEdit: Stored | null }, { w: typeof
       expect(s.heading, 'plan-heading').toEqual('Your university plan')
       expect(s.stored?.onboarded, 'plan-persisted').toEqual(true)
     }
-    if (s.tab) expect(['overview', 'progress', 'share'].some((t) => s.tab.toLowerCase().includes(t) || (t === 'share' && s.tab.includes('Share'))), 'tab-valid').toEqual(true)
   },
 })

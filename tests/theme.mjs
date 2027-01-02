@@ -8,12 +8,11 @@ const metricsOf=async cdp=>Object.fromEntries((await cdp.send('Performance.getMe
 const median=xs=>{const a=[...xs].sort((x,y)=>x-y);return +a[Math.floor(a.length/2)].toFixed(1)}
 
 async function plan(page){
-  await page.goto(base+'/plan',{waitUntil:'networkidle'})
+  await page.goto(base+'/plan')
   await page.locator('#ord').fill('2028-05-15')
   await page.getByRole('button',{name:'Continue'}).click()
   await page.getByRole('button',{name:'See my plan'}).click()
   await page.getByText('Your university plan').waitFor()
-  await page.waitForTimeout(400)
 }
 const state=page=>page.evaluate(()=>{
   const root=document.documentElement
@@ -114,7 +113,7 @@ try{
 
   // Reproducible 4x-CPU measurement on the populated planner (informational).
   const chromium=!process.env.BROWSER||['chromium','chrome'].includes(process.env.BROWSER.toLowerCase())
-  if(chromium){
+  if(chromium && process.argv.includes('--benchmark')){
     const cdp=await normal.newCDPSession(page)
     await cdp.send('Emulation.setCPUThrottlingRate',{rate:4})
     await cdp.send('Performance.enable')
@@ -176,7 +175,7 @@ try{
   assert.equal(s.color,LIGHT.color)
   assert.equal(s.transitionProperty,'none')
   assert.equal(s.transitionDuration,'0s')
-  await rp.waitForTimeout(100)
+  await rp.locator('.theme .lucide-moon').waitFor()
   s=await state(rp)
   assert.equal(s.theme,'light')
   assert.equal(s.switching,false)
