@@ -14,5 +14,12 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Test, type-check and lint
-        run: pnpm run --parallel '/^(test|check|lint)$/'
+        run: |
+          pnpm run test &
+          tests=$!
+          pnpm run check &
+          types=$!
+          pnpm run lint
+          wait "$tests"
+          wait "$types"
       - run: pnpm build
